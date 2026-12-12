@@ -10,7 +10,7 @@ Keep water off your lot — but every drop you send away goes somewhere.</p>
   <li>You hold <b>4 cards</b>. On your turn, <b>play one</b> (it costs $k from your savings) or <b>swap</b> one and save up. Tap a card to see a <b>what-if</b>: SWMM runs a 10-year storm with and without it.</li>
   <li>When everyone has played, a <b>storm</b> hits. Each round stands for several years, and you get the biggest storm of those years.</li>
   <li>Your <b>home value</b> drops with the deepest water in your yard ($5k per foot, more if it reaches the house) and when your <b>street floods</b> (−$${G.STREET_DAMAGE}k).</li>
-  <li>Your <b>savings</b> grow $${G.INCOME}k a round. The city charges a <b>stormwater fee</b> of $1k per ${G.FEE_FT3.toLocaleString()} ft³ you pipe to the street, and bills the <b>creek repair</b> to whoever piped the water.</li>
+  <li>Your <b>savings</b> grow $${G.INCOME}k a round. The city charges a <b>stormwater fee</b> of $1k per ${G.FEE_FT3.toLocaleString()} ft³ you pipe to the street, and bills the <b>creek repair</b> by each yard's share of the peak flow it sent.</li>
   <li><b>Compete</b>: highest net worth (home + savings) wins. <b>Co-op</b>: the block wins if its average net worth ends at $${G.COOP_GOAL}k or more and the creek survives.</li>
 </ul>
 <h3>How the water moves</h3>
@@ -139,6 +139,7 @@ function paintFrame(el, s, f, t) {
     arr.setAttribute("transform", `translate(${mx} ${my}) rotate(${ang})`);
     arr.setAttribute("opacity", Math.min(1, Math.abs(q) / 0.15).toFixed(2));
   });
+  paintProfile(el, s, f, s.order.indexOf(paintFrame.me ?? ""));
   const cq = f[fi.creek], creek = svg.querySelector(".creekwater");
   if (creek) {
     const k = Math.min(1, cq / (G.creekErode(n) * 1.3));
@@ -239,6 +240,67 @@ function hydrograph(s, me) {
   <div class="hg-key small"><span class="k-rain">▮ rain</span> <span class="k-y">— yard depth</span> <span class="k-creek">— creek flow</span> <span class="k-house">┄ house</span> <span class="k-erode">┄ erosive</span></div>`;
 }
 
+// ---------------------------------------------------------------- long profile (HGL)
+const PW = 320, PH = 120;
+function profGeom(s, me) {
+  const prof = s.storm.prof;
+  if (!prof) return null;
+  const n = s.order.length, k = Math.max(0, G.streetOf(n, Math.max(0, me)));
+  const p = prof[k], N = p.nodes.length;
+  const xs = p.nodes.map((_, j) => 70 + j * ((PW - 90) / (N - 1)));
+  const lo = Math.min(...p.nodes.map((q) => q.inv)) - 0.4, hi = Math.max(...p.ground) + G.DEPTH.max + 0.6;
+  const y = (el) => PH - 14 - (el - lo) / (hi - lo) * (PH - 24);
+  return { p, xs, y, k };
+}
+function profileSvg(s, me) {
+  const g = profGeom(s, me);
+  if (!g) return "";
+  const { p, xs, y } = g;
+  const nodes = p.nodes;
+  const ground = `M0 ${y(nodes[0].rim + 0.6)} ` + nodes.map((q, j) => `L${xs[j]} ${y(q.rim)}`).join(" ") + ` L${PW} ${y(nodes[nodes.length - 1].rim)}`;
+  const pipes = nodes.slice(0, -1).map((q, j) => {
+    const r = nodes[j + 1], d = p.pipes[j];
+    return `<path d="M${xs[j]} ${y(q.inv)} L${xs[j + 1]} ${y(r.inv)} L${xs[j + 1]} ${y(r.inv + d)} L${xs[j]} ${y(q.inv + d)} Z" class="pf-pipe"/>`;
+  }).join("");
+  const inlets = nodes.slice(0, -1).map((q, j) => `<rect x="${xs[j] - 3}" y="${y(q.rim)}" width="6" height="${y(q.inv) - y(q.rim)}" class="pf-mh"/>
+    <rect data-jwater="${j}" x="${xs[j] - 9}" y="${y(q.rim)}" width="18" height="0" class="pf-street"/>
+    <text x="${xs[j]}" y="${PH - 2}" class="pf-lbl">${q.id}</text>`).join("");
+  const yards = p.yards.map((i, j) => {
+    const gx = xs[j] - 46, gy = y(p.ground[j]);
+    return `<rect x="${gx}" y="${y(p.ground[j] + G.DEPTH.max)}" width="30" height="${gy - y(p.ground[j] + G.DEPTH.max)}" class="pf-yard ${i === me ? "me" : ""}"/>
+      <rect data-ywater="${i}" x="${gx}" y="${gy}" width="30" height="0" class="pf-ywater"/>
+      <line x1="${gx}" x2="${gx + 30}" y1="${y(p.ground[j] + G.DEPTH.house)}" y2="${y(p.ground[j] + G.DEPTH.house)}" class="pf-house"/>
+      <line x1="${gx + 30}" y1="${gy}" x2="${xs[j]}" y2="${y(p.pipeIn[j])}" class="pf-ypipe"/>
+      <text x="${gx + 15}" y="${y(p.ground[j] + G.DEPTH.max) - 2}" class="pf-lbl">Y${i}${i === me ? " (you)" : ""}</text>`;
+  }).join("");
+  return `<svg class="sn-prof" viewBox="0 0 ${PW} ${PH}">
+    <path d="${ground}" class="pf-ground"/>
+    ${pipes}${inlets}${yards}
+    <polygon points="${xs[nodes.length - 1] - 6},${y(nodes[nodes.length - 1].inv) + 6} ${xs[nodes.length - 1] + 6},${y(nodes[nodes.length - 1].inv)} ${xs[nodes.length - 1] - 6},${y(nodes[nodes.length - 1].inv) - 6}" class="pf-out"/>
+    <text x="${xs[nodes.length - 1]}" y="${PH - 2}" class="pf-lbl">O creek</text>
+    <path data-hgl d="" class="pf-hgl"/>
+  </svg>
+  <div class="hg-key small"><span class="k-creek">— HGL (water surface)</span> <span>▭ sewer pipe</span> <span class="k-house">┄ house</span> <span>street ${G.SEWER_SIZES[s.storm.sewer ?? s.sewer]}″ → creek</span></div>`;
+}
+function paintProfile(el, s, f, me) {
+  const svg = el.querySelector(".sn-prof"), g = svg && profGeom(s, me);
+  if (!g) return;
+  const { p, xs, y } = g, n = s.order.length, fi = G.frameIndex(n), nodes = p.nodes;
+  const heads = nodes.map((q, j) => {
+    if (j < p.yards.length) return q.rim + f[fi.inlet + p.yards[j]];
+    if (q.id === "C") return q.inv + (f[fi.junction] ?? 0);
+    return q.inv + 0.3;
+  });
+  const hgl = svg.querySelector("[data-hgl]");
+  if (hgl) hgl.setAttribute("d", heads.map((h, j) => `${j ? "L" : "M"}${xs[j].toFixed(1)} ${y(Math.max(nodes[j].inv, h)).toFixed(1)}`).join(" "));
+  p.yards.forEach((i, j) => {
+    const w = svg.querySelector(`[data-jwater="${j}"]`), over = heads[j] - nodes[j].rim;
+    if (w) { w.setAttribute("y", y(nodes[j].rim + Math.max(0, over)).toFixed(1)); w.setAttribute("height", Math.max(0, y(nodes[j].rim) - y(nodes[j].rim + Math.max(0, over))).toFixed(1)); }
+    const yw = svg.querySelector(`[data-ywater="${i}"]`), d = f[fi.yard + i], gr = p.ground[j];
+    if (yw) { yw.setAttribute("y", y(gr + d).toFixed(1)); yw.setAttribute("height", Math.max(0, y(gr) - y(gr + d)).toFixed(1)); }
+  });
+}
+
 function budgetBar(b) {
   const parts = [
     ["soaked", Math.max(0, b.soaked), "soaked in / held"],
@@ -257,7 +319,7 @@ function lessons(s) {
   const nm = (i) => esc(s.names[s.order[i]] || "?");
   const flooded = r.streets.map((f, k) => (f ? k : -1)).filter((k) => k >= 0);
   if (flooded.length) out.push(`🚧 The street sewer surcharged: the uphill neighbourhood plus every yard pipe sent more than the ${G.SEWER_SIZES[r.sewer ?? s.sewer]}″ pipe could carry, so water came up out of the inlets. Pipes upstream back up when that happens.`);
-  if (r.creekLoss) out.push(`🏞️ The creek peaked at ${r.creekPeak} cfs, above the ${G.creekErode(n)} cfs that scours its banks. Faster drainage = higher peak downstream. The repair bill went to whoever piped the most.`);
+  if (r.creekLoss) out.push(`🏞️ The creek peaked at ${r.creekPeak} cfs, above the ${G.creekErode(n)} cfs that scours its banks. Faster drainage = higher peak downstream. The repair bill is split by each yard's share of the peak flow.`);
   const spill = r.yards.map((y, i) => ({ i, v: y.budget.toNbr })).filter((x) => x.v > 150).sort((a, b) => b.v - a.v)[0];
   if (spill && out.length < 2) out.push(`🌊 ${nm(spill.i)}'s yard got deeper than the ${G.LINE_CREST} ft property line and spilled ${spill.v.toLocaleString()} ft³ next door.`);
   const best = r.yards.map((y, i) => ({ i, f: y.budget.soaked / y.budget.rain })).sort((a, b) => b.f - a.f)[0];
@@ -271,6 +333,7 @@ let sel = -1;            // selected card slot
 let busy = false;
 let prev = null;
 let showLog = false;
+let chartView = localStorage.getItem("sn:chart") || "profile";
 let showMore = window.matchMedia("(min-width: 900px)").matches;
 
 function badges(y) {
@@ -299,7 +362,7 @@ startRoom({
   id: "storm-neighbors",
   title: "Storm Neighbors",
   emoji: "⛈️",
-  version: "0.2",
+  version: "0.3",
   minPlayers: 2,
   maxPlayers: 4,
   rules: RULES,
@@ -325,6 +388,7 @@ startRoom({
     const online = Object.fromEntries(ctx.players.map((p) => [p.uid, p.online || p.bot]));
     const rerender = () => this.render(el, ctx);
     rerenderNow = rerender;
+    paintFrame.me = ctx.uid;
     const legacy = s.storm && !s.storm.cap;      // a storm stored by v0.1
 
     // ---------- effects ----------
@@ -463,8 +527,9 @@ startRoom({
         <td class="wbcell">${budgetBar(y.budget)}</td></tr>`).join("");
       result = `<div class="sn-replaybox ${replaying ? "" : "done"}">
         <div class="sn-res-h"><b>⛈️ ${esc(st.name)}</b> · ${st.depth}″ in 2 hrs <span class="sn-clock"></span>
+          ${r.prof ? `<button class="ghost small" id="chart">${chartView === "hydro" ? "📐 Profile" : "📈 Hydrograph"}</button>` : ""}
           <button class="ghost small" id="replay">↻</button></div>
-        ${hydrograph(s, me)}
+        ${chartView === "hydro" || !r.prof ? hydrograph(s, me) : profileSvg(s, me)}
         <div class="sn-res">
           <div class="sn-sum">${r.yards.map((y, i) => `<span><span class="dot" style="background:${COLORS[i]}"></span>${nm(i)} ${y.depth.toFixed(2)} ft · <span class="neg">−${money(y.damage + y.bill)}</span></span>`).join("")}</div>
           <details class="sn-more" ${showMore ? "open" : ""}><summary>Where the water went & what it teaches</summary>
@@ -584,6 +649,9 @@ startRoom({
       const i = +g.dataset.lot;
       if (canAct && needsTarget && affordable && selTargets.includes(i)) { const k = sel; sel = -1; act((st) => G.play(st, ctx.uid, k, i)); }
     }));
+    el.querySelector("#chart")?.addEventListener("click", () => {
+      chartView = chartView === "hydro" ? "profile" : "hydro"; localStorage.setItem("sn:chart", chartView); rerender();
+    });
     el.querySelector("#replay")?.addEventListener("click", () => { replay.start = performance.now(); replay.done = false; rerender(); });
     el.querySelector("#model")?.addEventListener("click", () => { modelView = !modelView; localStorage.setItem("sn:model", modelView ? "1" : "0"); rerender(); });
     el.querySelector("#inp")?.addEventListener("click", () => downloadInp(s));
