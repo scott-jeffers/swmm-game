@@ -6,7 +6,10 @@ Static site, no build step for the game, Firebase Realtime Database for lobbies.
 
 ## Layout
 - `game/logic.js` — pure rules + bots + the SWMM model writer (`buildInp`). No DOM, no Firebase.
-- `game/game.js`, `game/game.css`, `game/index.html` — UI; calls `startRoom({...})`.
+- `game/game.js`, `game/game.css`, `game/index.html` — UI; calls `startRoom({...})`. Light "cozy diorama" theme overrides the shared dark variables in `game.css`.
+- `game/board.js` — the 3D-looking board. Ground (lots, ponds, pipes, sewer, creek, flow arrows) is drawn in plan units inside one
+  affine-matrix group, so `paintFrame` animates in plan units; houses, trees, fences and chips are projected and depth-sorted.
+  Two views: `wide` (street across) and `tall` (phones, street down the screen).
 - `engine/swmm5.wasm` — EPA SWMM 5.2 (WASI reactor). Rebuild with `bash engine/build.sh` (`pip install ziglang` first).
 - `engine/swmm.js` — loads the wasm with a tiny in-memory WASI layer; `run(inp, {watch, every})` returns frames, peaks, totals.
 - `shared/` — copied from Scotts-Game-Room (`room.js` lobby + bots, `firebase.js`, `fx.js`, `style.css`).
