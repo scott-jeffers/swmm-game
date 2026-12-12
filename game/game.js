@@ -2,6 +2,7 @@ import { startRoom, esc } from "../shared/room.js";
 import { sfx, toast, confetti, buzz, modal } from "../shared/fx.js";
 import { loadSwmm } from "../engine/swmm.js";
 import * as G from "./logic.js";
+import { board, layout, lineGeom, pondOf, COLORS, VW, CREEK_W, LW } from "./board.js";
 
 const RULES = `<h2>⛈️ How to play Storm Neighbors</h2>
 <p class="muted">Everyone owns a yard on the same block. Every storm is routed by the real EPA SWMM 5.2 engine.
@@ -31,53 +32,19 @@ try {
   throw e;
 }
 
-const COLORS = ["#ffc145", "#ff6b9a", "#4fe39a", "#b48cff"];
 const money = (x) => `$${(+x).toFixed(1).replace(/\.0$/, "")}k`;
 
-// ---------------------------------------------------------------- board geometry
-const VW = 400, CREEK_W = 34, LW = VW - CREEK_W;
-function layout(n) {
-  if (n === 4) {
-    const st = 46, h = 150, w = LW / 2;
-    return {
-      H: st * 2 + h * 2,
-      streets: [{ y: 0, h: st, lots: [0, 1] }, { y: st + h * 2, h: st, lots: [2, 3] }],
-      lots: [0, 1, 2, 3].map((i) => ({ x: (i % 2) * w, y: st + Math.floor(i / 2) * h, w, h, front: i < 2 ? "top" : "bottom" })),
-    };
-  }
-  const st = 50, h = n === 2 ? 210 : 230, w = LW / n;
-  return { H: h + st, streets: [{ y: h, h: st, lots: G.streets(n)[0] }],
-    lots: Array.from({ length: n }, (_, i) => ({ x: i * w, y: 0, w, h, front: "bottom" })) };
-}
-function lineGeom(L, a, b) {
-  const A = L.lots[a], B = L.lots[b];
-  if (A.y === B.y) { const x = Math.max(A.x, B.x); return { x1: x, y1: A.y, x2: x, y2: A.y + A.h, dx: B.x > A.x ? 1 : -1, dy: 0 }; }
-  const y = Math.max(A.y, B.y); return { x1: A.x, y1: y, x2: A.x + A.w, y2: y, dx: 0, dy: B.y > A.y ? 1 : -1 };
-}
-const streetFor = (L, i) => L.streets.find((st) => st.lots.includes(i));
-const pondOf = (l) => ({ cx: l.x + l.w * 0.62, cy: l.front === "bottom" ? l.y + l.h * 0.3 : l.y + l.h * 0.7, rx: l.w * 0.3, ry: l.h * 0.15 });
-const houseOf = (l) => {
-  const w = l.w * 0.42, h = l.h * 0.2;
-  return { x: l.x + l.w * 0.12, y: l.front === "bottom" ? l.y + l.h - h - 30 : l.y + 30, w, h };
-};
-/** Inlet (storm drain grate) in the street in front of lot l. */
-const inletOf = (L, l, i) => {
-  const st = streetFor(L, i);
-  return { x: l.x + l.w * 0.8, y: l.front === "bottom" ? st.y + 6 : st.y + st.h - 6 };
-};
-const sewerY = (st) => st.y + st.h / 2 + 6;
-
 function depthColor(d) {
-  if (d >= G.DEPTH.house) return "#ff6b6b";
-  if (d >= G.DEPTH.flooded) return "#4da3ff";
-  return "#6fc3ff";
+  if (d >= G.DEPTH.house) return "#e0574f";
+  if (d >= G.DEPTH.flooded) return "#2f8fdf";
+  return "#5ab4f2";
 }
 /** Pipe colour by how full it runs (flow / full-pipe capacity). */
 function fullColor(r) {
-  if (r >= 1) return "#ff6b6b";
-  if (r >= 0.75) return "#ffb347";
-  if (r >= 0.3) return "#4da3ff";
-  return "#9fd4ff";
+  if (r >= 1) return "#e0574f";
+  if (r >= 0.75) return "#f29a2e";
+  if (r >= 0.3) return "#2f8fdf";
+  return "#6cbcf2";
 }
 
 // ---------------------------------------------------------------- replay of the last storm
@@ -175,7 +142,7 @@ function drawPond(svg, l, d, i) {
   if (!e) return;
   const k = Math.min(1, d / G.DEPTH.max);
   e.setAttribute("rx", (p.rx * (0.12 + 0.88 * Math.sqrt(k))).toFixed(1));
-  e.setAttribute("ry", (p.ry * (0.12 + 0.88 * Math.sqrt(k))).toFixed(1));
+  e.setAttribute("ry", (p.ry * 1.6 * (0.12 + 0.88 * Math.sqrt(k))).toFixed(1));
   e.setAttribute("fill", depthColor(d));
   e.setAttribute("opacity", d < 0.02 ? 0 : (0.55 + 0.4 * k).toFixed(2));
   if (tx) tx.textContent = d >= 0.05 ? `${d.toFixed(2)} ft` : "";
@@ -362,7 +329,7 @@ startRoom({
   id: "storm-neighbors",
   title: "Storm Neighbors",
   emoji: "⛈️",
-  version: "0.3",
+  version: "0.4",
   minPlayers: 2,
   maxPlayers: 4,
   rules: RULES,
@@ -425,88 +392,9 @@ startRoom({
     const needsTarget = selTargets.length && selTargets[0] !== null;
 
     // ---------- board ----------
-    const lotSvg = s.order.map((uid, i) => {
-      const l = L.lots[i], y = s.yards[i], h = houseOf(l), p = pondOf(l), inl = inletOf(L, l, i);
-      const targetable = canAct && needsTarget && affordable && selTargets.includes(i);
-      const back = l.front === "bottom" ? l.y + 15 : l.y + l.h - 8;
-      const turn = !s.finished && s.turn === i;
-      // driveway/patio: its width shows the lot's impervious share
-      const dw = Math.max(4, (l.w * 0.5) * (y.imperv / 45) * 0.55);
-      const drY = l.front === "bottom" ? h.y + h.h : l.y, drH = l.front === "bottom" ? l.y + l.h - (h.y + h.h) : h.y - l.y;
-      const pipeY1 = p.cy, pipeX = inl.x;
-      const pipe = `M${p.cx + p.rx * 0.6} ${pipeY1} L${pipeX} ${pipeY1} L${pipeX} ${inl.y}`;
-      const pw = 1.5 + y.drain * 1.1;
-      const gardens = y.imperv < 45 ? Array.from({ length: Math.min(4, Math.round((45 - y.imperv) / 10)) }, (_, k) =>
-        `<text x="${l.x + 10 + k * 13}" y="${p.cy + (l.front === "bottom" ? 30 : -24)}" class="gi">🌱</text>`).join("") : "";
-      return `<g class="sn-lot ${targetable ? "tgt" : ""} ${i === me ? "mine" : ""}" data-lot="${i}">
-        <rect x="${l.x + 1}" y="${l.y + 1}" width="${l.w - 2}" height="${l.h - 2}" rx="6" class="grass ${y.raise ? "raised" : ""}" style="stroke:${COLORS[i]}"/>
-        <rect x="${h.x + h.w * 0.25}" y="${drY}" width="${dw}" height="${drH}" class="pave"/>
-        <ellipse cx="${p.cx}" cy="${p.cy}" rx="${p.rx * Math.min(1.25, Math.sqrt(y.store))}" ry="${p.ry * Math.min(1.25, Math.sqrt(y.store))}" class="dip"/>
-        <path d="${pipe}" class="pipe ${y.clogged ? "clog" : ""}" stroke-width="${pw}"/>
-        <path d="${pipe}" class="pipeflow" data-pipeflow="${i}" stroke-width="${pw}" opacity="0"/>
-        ${y.pumps ? `<text x="${p.cx + p.rx * 0.6}" y="${pipeY1 + 4}" class="gi">⚡</text>` : ""}
-        <ellipse data-pond="${i}" cx="${p.cx}" cy="${p.cy}" rx="0" ry="0" class="water" opacity="0"/>
-        <text data-depth="${i}" x="${p.cx}" y="${p.cy + 4}" class="depth"></text>
-        <rect x="${h.x}" y="${h.y}" width="${h.w}" height="${h.h}" rx="3" class="house ${y.roofN > 0.05 ? "green" : ""}"/>
-        <rect data-housewater="${i}" x="${h.x}" y="${h.y + h.h * 0.45}" width="${h.w}" height="${h.h * 0.55}" rx="2" fill="#4da3ff" opacity="0"/>
-        <text x="${h.x + h.w / 2}" y="${h.y + h.h / 2 + 5}" class="hval">🏠${Math.round(s.value[i])}</text>
-        ${gardens}
-        <text x="${l.x + 8}" y="${back}" class="who ${turn ? "turn" : ""} ${online[uid] === false ? "off" : ""}">${turn ? "▶ " : ""}${nm(i)} · 💵${Math.round(s.cash[i])}</text>
-        ${badges(y).map((line, k) => `<text x="${l.x + 8}" y="${back + (l.front === "bottom" ? 14 + k * 12 : -14 - k * 12)}" class="bdg">${esc(line)}</text>`).join("")}
-        ${modelView ? `<text x="${h.x + h.w + 3}" y="${h.y + 9}" class="mdl">R${i}${y.roofTo >= 0 ? `→Y${y.roofTo}` : ""}</text>
-          <text x="${h.x + h.w * 0.25 + dw + 3}" y="${l.front === "bottom" ? h.y + h.h + 12 : h.y - 4}" class="mdl">L${i} ${y.imperv}% imp</text>
-          <text x="${p.cx}" y="${p.cy - p.ry - 2}" class="mdl mid">Y${i} storage</text>
-          <text x="${pipeX + 3}" y="${(pipeY1 + inl.y) / 2}" class="mdl">D${i} ${G.PIPE_SIZES[y.drain]}″</text>
-          <text x="${pipeX + 3}" y="${(pipeY1 + inl.y) / 2 + 10}" class="mdl num" data-pipelbl="${i}"></text>` : ""}
-        ${targetable ? `<rect x="${l.x + 3}" y="${l.y + 3}" width="${l.w - 6}" height="${l.h - 6}" rx="6" class="tgtring"/>` : ""}
-      </g>`;
-    }).join("");
-    const lineSvg = ls.map(([a, b]) => {
-      const g = lineGeom(L, a, b), c = s.crest[G.lineKey(a, b)];
-      const lift = Math.round((c - G.LINE_CREST) * 10) / 10;
-      return `<line x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}" class="pline" stroke-width="${2 + lift * 6}"/>
-        ${lift > 0 ? `<text x="${(g.x1 + g.x2) / 2}" y="${(g.y1 + g.y2) / 2 + (g.dx ? -26 : 4)}" class="berm">⛰️+${lift}</text>` : ""}
-        ${modelView ? `<text x="${(g.x1 + g.x2) / 2 + (g.dx ? 0 : 30)}" y="${(g.y1 + g.y2) / 2 + (g.dx ? 40 : -3)}" class="mdl mid">W${a}_${b} ${c.toFixed(2)}′</text>` : ""}
-        <g data-flow="${a}-${b}" opacity="0"><polygon points="-10,-8 10,0 -10,8" class="flow"/></g>`;
-    }).join("");
-    const spouts = s.yards.map((y, i) => {
-      if (y.roofTo < 0) return "";
-      const h = houseOf(L.lots[i]), p = pondOf(L.lots[y.roofTo]);
-      const x1 = h.x + h.w / 2, y1 = L.lots[i].front === "bottom" ? h.y : h.y + h.h, mx = (x1 + p.cx) / 2, my = Math.min(y1, p.cy) - 30;
-      return `<path d="M${x1} ${y1} Q${mx} ${my} ${p.cx} ${p.cy}" class="spout"/><text x="${mx}" y="${my + 12}" class="spoutlbl">😈</text>`;
-    }).join("");
-    const segs = G.sewerLinks(n);
-    const streetSvg = L.streets.map((st, k) => {
-      const sy = sewerY(st);
-      const inlets = st.lots.map((i) => inletOf(L, L.lots[i], i));
-      const pipes = st.lots.map((i, j) => {
-        const a = inlets[j], to = j < st.lots.length - 1 ? inlets[j + 1].x : LW + CREEK_W / 2;
-        const m = segs.find((x) => x.id === `M${i}`);
-        return `<line x1="${a.x}" y1="${sy}" x2="${to}" y2="${sy}" class="sewer" stroke-width="${3 + (G.sewerSize(s, m) - 12) / 4}"/>
-          <line x1="${a.x}" y1="${sy}" x2="${to}" y2="${sy}" class="sewerflow" data-sewer="${m.id}" stroke-width="${3 + (G.sewerSize(s, m) - 12) / 4}" opacity="0.25"/>
-          ${modelView ? `<text x="${Math.min(LW - 28, (a.x + to) / 2)}" y="${sy + 13}" class="mdl mid num" data-sewerlbl="${m.id}">${m.id} ${G.sewerSize(s, m)}″</text>` : ""}`;
-      }).join("");
-      const upX = 4;
-      return `<rect x="0" y="${st.y}" width="${LW}" height="${st.h}" class="street"/>
-        <line x1="0" y1="${st.y + 10}" x2="${LW}" y2="${st.y + 10}" class="lane"/>
-        <line x1="${upX}" y1="${sy}" x2="${inlets[0].x}" y2="${sy}" class="sewer up" stroke-width="3"/>
-        <text x="${upX}" y="${sy - 5}" class="streetlbl start">⬅ uphill ${modelView ? `U${k}` : "neighbourhood"}</text>
-        ${pipes}
-        ${st.lots.map((i, j) => {
-          const a = inlets[j];
-          return `<line x1="${a.x}" y1="${a.y}" x2="${a.x}" y2="${sy}" class="riser"/>
-            <rect x="${a.x - 6}" y="${a.y - 3}" width="12" height="6" class="grate"/>
-            <ellipse data-street="${i}" cx="${a.x}" cy="${a.y}" rx="8" ry="3" class="streetwater" opacity="0"/>
-            ${modelView ? `<text x="${a.x - 8}" y="${a.y + (L.lots[i].front === "bottom" ? 9 : -2)}" class="mdl end num" data-inletlbl="${i}">J${i}</text>` : ""}`;
-        }).join("")}
-        <text x="${LW - 4}" y="${sy - 5}" class="streetlbl">${G.SEWER_SIZES[s.sewer]}″ storm sewer → creek</text>`;
-    }).join("");
-    const creekSvg = `<rect x="${LW}" y="0" width="${CREEK_W}" height="${L.H}" class="bank"/>
-      <rect x="${LW + 12}" y="0" width="10" height="${L.H}" class="creekwater" fill="#3a8fd6"/>
-      <text x="${LW + CREEK_W / 2}" y="14" class="creektitle">🏞️</text>
-      <text x="${LW + CREEK_W / 2}" y="28" class="creekhp">${"♥".repeat(Math.ceil(s.creek / 2))}</text>
-      <text x="${LW + CREEK_W / 2}" y="${L.H - 6}" class="creeklbl"></text>
-      ${modelView ? `<text x="${LW + CREEK_W / 2}" y="${L.H / 2}" class="mdl mid">O</text>` : ""}`;
+    const tall = window.innerWidth < 700 && window.innerHeight > window.innerWidth * 1.2;
+    const B = board({ s, me, L, nm, online, modelView, badges, tall,
+      targetable: (i) => canAct && needsTarget && affordable && selTargets.includes(i) });
 
     // ---------- storm banner ----------
     const odds = G.stormOdds(s.years);
@@ -603,9 +491,7 @@ startRoom({
         </div>
         <div class="sn-main">
           <div class="sn-boardwrap">
-            <svg class="sn-board" viewBox="0 0 ${VW} ${L.H}" preserveAspectRatio="xMidYMid meet">
-              ${streetSvg}${creekSvg}${lotSvg}${lineSvg}${spouts}
-            </svg>
+            <svg class="sn-board" viewBox="${B.viewBox}" preserveAspectRatio="xMidYMid meet">${B.svg}</svg>
             <div class="sn-rain" style="opacity:0"></div>
           </div>
           <div class="sn-side">
