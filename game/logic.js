@@ -342,6 +342,7 @@ export function simulate(s, T, sim = simulator, opts = {}) {
     const street = Math.max(0, r.peak.node[`J${i}`].depth - inletDepth(n, i));
     const dmgYard = damage(pk.depth, flood);
     const piped = r.total.vol[`D${i}`] + (s.yards[i].pumps ? r.total.vol[`P${i}`] : 0);
+    const peakOut = r.peak.link[`D${i}`].flow + (s.yards[i].pumps ? r.peak.link[`P${i}`].flow : 0);
     // water budget for the lot (ft³): rain = soaked + piped + net to neighbours + flooded + still ponded
     let toNbr = 0;
     for (const [a, b] of ls) {
@@ -356,21 +357,21 @@ export function simulate(s, T, sim = simulator, opts = {}) {
     const soaked = rainFt3 - piped - toNbr - flood - left;
     return {
       depth: +pk.depth.toFixed(2), flood: Math.round(flood), street: +street.toFixed(2),
-      dmgYard, fee: fee(piped),
+      dmgYard, fee: fee(piped), peakOut: +peakOut.toFixed(2),
       budget: { rain: Math.round(rainFt3), soaked: Math.round(soaked), piped: Math.round(piped),
         toNbr: Math.round(toNbr), flooded: Math.round(flood), left: Math.round(left) },
     };
   });
   // a flooded inlet floods the whole street in front of those houses
   const flooded = streets(n).map((stt) => stt.some((i) => yards[i].street >= STREET_FLOOD));
-  // the creek erodes when the outfall peak passes the erosive flow; the repair is billed by who piped the water
+  // the creek erodes when the outfall peak passes the erosive flow; the repair is billed by each yard's share of the peak it sent
   const creekPeak = r.peak.node.O.inflow;
   const creekLoss = creekPeak > creekErode(n) ? Math.min(CREEK.maxLoss, Math.ceil((creekPeak - creekErode(n)) / creekStep(n))) : 0;
-  const pipedAll = yards.reduce((a, y) => a + Math.max(0, y.budget.piped), 0) || 1;
+  const peakAll = yards.reduce((a, y) => a + y.peakOut, 0) || 1;
   yards.forEach((y, i) => {
     y.dmgStreet = flooded[streetOf(n, i)] ? STREET_DAMAGE : 0;
     y.damage = r1(y.dmgYard + y.dmgStreet);
-    y.creekBill = r1(creekLoss * CREEK_BILL * n * Math.max(0, y.budget.piped) / pipedAll);
+    y.creekBill = r1(creekLoss * CREEK_BILL * n * y.peakOut / peakAll);
     y.bill = r1(y.fee + y.creekBill);
   });
   const out = { T, depth: st.depth, yards, streets: flooded, creekPeak: +creekPeak.toFixed(2), creekLoss, massBalance: r.massBalance };
@@ -384,6 +385,7 @@ export function simulate(s, T, sim = simulator, opts = {}) {
       ...ls.map(([a, b]) => +f.link[`W${a}_${b}`].flow.toFixed(2)),
       ...segs.map((m) => +f.link[m.id].flow.toFixed(2)),
       +f.node.O.inflow.toFixed(2),
+      +f.node.C.depth.toFixed(2),
     ]);
   }
   return out;
@@ -393,13 +395,14 @@ export function simulate(s, T, sim = simulator, opts = {}) {
 export function frameIndex(n) {
   const nl = lines(n).length, ns = sewerLinks(n).length;
   const yard = 1, inlet = 1 + n, pipe = 1 + 2 * n, weir = 1 + 3 * n, sewer = weir + nl, creek = sewer + ns;
-  return { rain: 0, yard, inlet, pipe, weir, sewer, creek };
+  return { rain: 0, yard, inlet, pipe, weir, sewer, creek, junction: creek + 1 };
 }
 
 /** Run the storm in s.next through SWMM, score it, roll the one after. */
 export function resolveStorm(s, sim = simulator, T = s.next) {
   const res = simulate(s, T, sim, { frames: true });
   res.cap = capacities(s);
+  res.prof = profiles(s);
   const st = storm(T);
   res.yards.forEach((y, i) => {
     s.value[i] = r1(Math.max(0, s.value[i] - y.damage));
@@ -470,15 +473,44 @@ export function capacities(s) {
   };
 }
 
+/** Invert elevations (ft): yard low spots, street inlets, the junction C and the creek outfall O. */
+export function elevations(s) {
+  const n = s.order.length, sts = streets(n);
+  const pos = Array(n).fill(0); sts.forEach((st) => st.forEach((i, k) => { pos[i] = k; }));
+  const cInv = Math.min(...sts.map((st) => inletInv(st.length)));
+  return {
+    inv: s.yards.map((y) => GROUND + y.raise),
+    jInv: s.order.map((_, i) => inletInv(pos[i])),
+    cInv, oInv: cInv - 0.3,
+  };
+}
+
+/**
+ * Long profile of each street for the replay: the inlets in flow order, then C and O.
+ * [{ yards: [i…], nodes: [{id, inv, rim}], pipes: [{from, to, d}] (ft), pipeIn }] — heads come from the storm frames.
+ */
+export function profiles(s) {
+  const n = s.order.length, e = elevations(s), segs = sewerLinks(n);
+  return streets(n).map((st) => ({
+    yards: st,
+    ground: st.map((i) => +e.inv[i].toFixed(2)),
+    pipeIn: st.map((i) => +(e.jInv[i] + PIPE_IN).toFixed(2)),
+    nodes: [
+      ...st.map((i) => ({ id: `J${i}`, inv: +e.jInv[i].toFixed(2), rim: +(e.jInv[i] + inletDepth(n, i)).toFixed(2) })),
+      { id: "C", inv: +e.cInv.toFixed(2), rim: +(e.cInv + INLET_DEPTH).toFixed(2) },
+      { id: "O", inv: +e.oInv.toFixed(2), rim: +(e.oInv + 3).toFixed(2) },
+    ],
+    pipes: [...st.map((i) => segs.find((m) => m.id === `M${i}`)), segs.find((m) => m.id === "OUT")]
+      .map((m) => +(sewerSize(s, m) / 12).toFixed(2)),
+  }));
+}
+
 /** Write the block as a SWMM .inp. Returns { inp, watch } (watch = objects to record). */
 export function buildInp(s, depthIn) {
   const n = s.order.length, ls = lines(n), sts = streets(n), segs = sewerLinks(n);
   const rain = hyetograph(depthIn);
-  const inv = s.yards.map((y) => GROUND + y.raise);
-  const pos = Array(n).fill(0); sts.forEach((st) => st.forEach((i, k) => { pos[i] = k; }));
-  const jInv = s.order.map((_, i) => inletInv(pos[i]));
+  const { inv, jInv, cInv, oInv } = elevations(s);
   const jDepth = s.order.map((_, i) => inletDepth(n, i));
-  const cInv = Math.min(...sts.map((st) => inletInv(st.length))), oInv = cInv - 0.3;
   const elev = (id) => (id === "O" ? oInv : id === "C" ? cInv : jInv[+id.slice(1)]);
   const L = [];
   const sec = (name, rows) => { L.push(`[${name}]`, ...rows, ""); };
@@ -544,7 +576,7 @@ export function buildInp(s, depthIn) {
   sec("REPORT", ["INPUT NO", "CONTROLS NO", "SUBCATCHMENTS ALL", "NODES ALL", "LINKS ALL"]);
   const watch = {
     subcatch: ["L0", ...s.order.map((_, i) => `R${i}`)],
-    node: [...s.order.map((_, i) => `Y${i}`), ...s.order.map((_, i) => `J${i}`), "O"],
+    node: [...s.order.map((_, i) => `Y${i}`), ...s.order.map((_, i) => `J${i}`), "C", "O"],
     link: [...s.order.map((_, i) => `D${i}`), ...s.yards.map((y, i) => (y.pumps ? `P${i}` : "")).filter(Boolean),
       ...ls.map(([a, b]) => `W${a}_${b}`), ...segs.map((m) => m.id)],
   };
@@ -631,15 +663,19 @@ function worstSlot(s, p) {
  * Hard bot: run each move through SWMM against a small set of storms weighted by this game's odds,
  * count what it saves over the rounds left, subtract what it costs, and keep the best. May save up instead.
  */
+// SWMM results by model text, shared across moves (the lobby asks a bot for its move twice, and the board changes little)
+const botCache = new Map();
 function bestBySim(s, p, ms, sim, coop) {
   const plan = planningStorms(s.years);
   const left = s.rounds - s.round + 1;
-  const cache = new Map();
   const run = (st, T) => {
     const { inp } = buildInp(st, storm(T).depth);
     const key = T + inp;
-    if (!cache.has(key)) cache.set(key, simulate(st, T, sim, { every: 3600 }));
-    return cache.get(key);
+    if (!botCache.has(key)) {
+      if (botCache.size > 400) botCache.clear();
+      botCache.set(key, simulate(st, T, sim, { every: 3600 }));
+    }
+    return botCache.get(key);
   };
   const expected = (st) => plan.reduce((a, { T, p: w }) => a + w * costOf(run(st, T), p, coop), 0);
   const othersHurt = (st) => plan.reduce((a, { T, p: w }) => {

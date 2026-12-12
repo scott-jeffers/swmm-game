@@ -19,7 +19,7 @@ Plays on phones and desktops; add computer players to fill seats.
   of that window: P(≥ T-year) = 1 − (1 − 1/T)^N. Storms are 2-hour design storms, roughly NOAA Atlas 14 for Philadelphia.
 - Scoring: home value drops $5k per foot of peak yard water (more at the house), −$2k when your street floods.
   Savings grow $4k a round; the city charges a stormwater fee of $1k per 2,000 ft³ you pipe to the street and bills
-  creek erosion (outfall peak above the erosive flow) to whoever piped the water.
+  creek erosion (outfall peak above the erosive flow) by each yard's share of the peak flow it sent.
 - **Compete**: best net worth (home + savings) wins. **Co-op**: the block wins if average net worth ends at or above
   where it started and the creek survives.
 - The storm replay animates pond depths, pipes coloured by how full they run, street ponding, property-line spills and
