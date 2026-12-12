@@ -8,10 +8,10 @@ const RULES = `<h2>⛈️ How to play Storm Neighbors</h2>
 <p class="muted">Everyone owns a yard on the same block. Every storm is routed by the real EPA SWMM 5.2 engine.
 Keep water off your lot — but every drop you send away goes somewhere.</p>
 <ul>
-  <li>You hold <b>4 cards</b>. On your turn, <b>play one</b> (it costs $k from your savings) or <b>swap</b> one and save up. Tap a card to see a <b>what-if</b>: SWMM runs a 10-year storm with and without it.</li>
-  <li>When everyone has played, a <b>storm</b> hits. Each round stands for several years, and you get the biggest storm of those years.</li>
-  <li>Your <b>home value</b> drops with the deepest water in your yard ($5k per foot, more if it reaches the house) and when your <b>street floods</b> (−$${G.STREET_DAMAGE}k).</li>
-  <li>Your <b>savings</b> grow $${G.INCOME}k a round. The city charges a <b>stormwater fee</b> of $1k per ${G.FEE_FT3.toLocaleString()} ft³ you pipe to the street, and bills the <b>creek repair</b> by each yard's share of the peak flow it sent.</li>
+  <li>You hold <b>4 cards</b>. <b>Everyone picks at the same time</b>: play one (it costs $k from your savings) or swap one and save up. Picks stay face down until the last player picks. Tap a card to see a <b>what-if</b>: SWMM runs a 2-year and a 10-year storm with and without it.</li>
+  <li>When the picks flip, a <b>storm</b> hits. Each round stands for several years, and you get the biggest storm of those years.</li>
+  <li>Your <b>home value</b> drops with the deepest water in your yard ($5k per foot, more if it reaches the house), when your <b>street floods</b> (−$${G.STREET_DAMAGE}k), and by $${G.CREEK_VIEW}k for every point the <b>creek</b> loses. <b>Keep</b> cards are real improvements: they add half their cost to your home value.</li>
+  <li>Your <b>savings</b> grow $${G.INCOME}k a round. Each storm the city bills a <b>parcel fee</b> on your impervious area, like Philadelphia's, with <b>credits</b> for storing or soaking water on your lot. It also charges $1k per ${G.FEE_FT3.toLocaleString()} ft³ you pipe to the street, and splits the <b>creek repair</b> by each yard's share of the peak flow it sent.</li>
   <li><b>Compete</b>: highest net worth (home + savings) wins. <b>Co-op</b>: the block wins if its average net worth ends at $${G.COOP_GOAL}k or more and the creek survives.</li>
 </ul>
 <h3>How the water moves</h3>
@@ -291,6 +291,9 @@ function lessons(s) {
   if (spill && out.length < 2) out.push(`🌊 ${nm(spill.i)}'s yard got deeper than the ${G.LINE_CREST} ft property line and spilled ${spill.v.toLocaleString()} ft³ next door.`);
   const best = r.yards.map((y, i) => ({ i, f: y.budget.soaked / y.budget.rain })).sort((a, b) => b.f - a.f)[0];
   if (out.length < 2 && best) out.push(`🌱 ${nm(best.i)}'s lot soaked or held ${Math.round(best.f * 100)}% of the rain that fell on it. Infiltration and storage cut both the fee and the peak.`);
+  const fees = r.yards.map((y, i) => ({ i, f: y.parcel })).filter((x) => x.f != null).sort((a, b) => a.f - b.f);
+  if (out.length < 2 && fees.length > 1 && fees[fees.length - 1].f - fees[0].f >= 0.3)
+    out.push(`💳 ${nm(fees[0].i)} paid a parcel fee of ${money(fees[0].f)} against ${nm(fees[fees.length - 1].i)}'s ${money(fees[fees.length - 1].f)}. Cities like Philadelphia bill by impervious area and give credits for managing rain on your own lot.`);
   if (!out.length) out.push(`☔ ${G.storm(r.T).name}: ${r.depth}″ in two hours.`);
   return out.slice(0, 2).map((l) => `<p class="lesson">${l}</p>`).join("");
 }
@@ -329,7 +332,7 @@ startRoom({
   id: "storm-neighbors",
   title: "Storm Neighbors",
   emoji: "⛈️",
-  version: "0.4",
+  version: "0.5",
   minPlayers: 2,
   maxPlayers: 4,
   rules: RULES,
@@ -343,14 +346,17 @@ startRoom({
   newState: (players, options) => G.newState(players, options),
   botMove: (s, uid, level) => G.botMove(s, uid, level),
   botDelay: (st) => {
-    const just = st.storm && st.storm.round === (st.round || 1) - 1 && !st.turn;
-    return just ? REPLAY_MS + 2500 : 1100;
+    // everyone picks at once: bots think while the storm replays, then pick a beat apart
+    const just = st.storm && st.storm.round === (st.round || 1) - 1 && !(st.picks || []).some(Boolean);
+    return just ? REPLAY_MS * 0.6 : 900 + Math.random() * 700;
   },
   render(el, ctx) {
     const s = G.normalize(structuredClone(ctx.state));
     const n = s.order.length, ls = G.lines(n), L = layout(n);
     const me = s.order.indexOf(ctx.uid), playing = me >= 0;
-    const myTurn = playing && !s.finished && s.turn === me;
+    const myPick = playing ? s.picks[me] : null;
+    const myTurn = playing && !s.finished && !myPick;
+    const waitingOn = s.order.map((_, i) => i).filter((i) => !s.picks[i]);
     const nm = (i) => (i === me ? "You" : esc(s.names[s.order[i]] || "?"));
     const online = Object.fromEntries(ctx.players.map((p) => [p.uid, p.online || p.bot]));
     const rerender = () => this.render(el, ctx);
@@ -368,12 +374,12 @@ startRoom({
       }
     } else replay = null;
     if (same) {
-      if (s.last && (!prev.last || s.last.n !== prev.last.n) && !s.last.swap && s.last.p !== me) {
-        const c = G.CARDS[s.last.card];
-        if (c && s.last.target === me && c.kind === "foe") { toast(`${c.emoji} ${nm(s.last.p)}!`, "pink"); sfx.zero(); }
-        else sfx.card();
-      }
-      if (myTurn && prev.turn !== me) setTimeout(() => sfx.turn(), replay && !replay.done ? REPLAY_MS : 200);
+      if (s.last && s.last.shown && (!prev.last || s.last.n !== prev.last.n)) {
+        // the reveal: call out anything a neighbour aimed at you
+        s.last.shown.filter((x) => x.p !== me && x.target === me && G.CARDS[x.card]?.kind === "foe" && !x.fizzle)
+          .forEach((x, k) => setTimeout(() => { toast(`${G.CARDS[x.card].emoji} ${nm(x.p)} ${x.card === "leaves" ? "raked leaves onto your pipe" : "aimed their downspouts at you"}!`, "pink"); sfx.zero(); }, 400 + k * 900));
+      } else if (s.picks.filter(Boolean).length > prev.picks.filter(Boolean).length) sfx.card();
+      if (myTurn && s.last?.n !== prev.last?.n) setTimeout(() => sfx.turn(), replay && !replay.done ? REPLAY_MS : 200);
       if (s.finished && !prev.finished) setTimeout(() => {
         const st = G.standings(s);
         if (s.mode === "coop") { st.blockWins ? (toast("🏘️ The block made it!", "gold"), confetti(), sfx.win()) : (toast("🌊 The block went under", "pink"), sfx.lose()); }
@@ -411,12 +417,13 @@ startRoom({
         <td><span class="dot" style="background:${COLORS[i]}"></span>${nm(i)}</td>
         <td>${y.depth.toFixed(2)} ft<br><span class="small muted">${G.damageLabel(y.depth)}${y.dmgStreet ? " · street flooded" : ""}</span></td>
         <td class="neg">${y.damage ? "−" + money(y.damage) : "—"}</td>
-        <td class="neg">${y.bill ? "−" + money(y.bill) : "—"}${y.creekBill ? `<br><span class="small muted">creek ${money(y.creekBill)}</span>` : ""}</td>
+        <td class="neg">${y.bill ? "−" + money(y.bill) : "—"}<br><span class="small muted">${y.parcel != null ? `parcel ${money(y.parcel)}` : ""}${y.creekBill ? ` · creek ${money(y.creekBill)}` : ""}</span></td>
         <td class="wbcell">${budgetBar(y.budget)}</td></tr>`).join("");
       result = `<div class="sn-replaybox ${replaying ? "" : "done"}">
         <div class="sn-res-h"><b>⛈️ ${esc(st.name)}</b> · ${st.depth}″ in 2 hrs <span class="sn-clock"></span>
           ${r.prof ? `<button class="ghost small" id="chart">${chartView === "hydro" ? "📐 Profile" : "📈 Hydrograph"}</button>` : ""}
-          <button class="ghost small" id="replay">↻</button></div>
+          ${replaying ? `<button class="ghost small" id="skip">⏭ Skip</button>` : `<button class="ghost small" id="replay">↻</button>`}</div>
+        ${s.last && s.last.shown ? `<div class="sn-reveal">${s.last.shown.map((x) => `<span class="${x.fizzle ? "fizzle" : ""}"><span class="dot" style="background:${COLORS[x.p]}"></span>${nm(x.p)} ${x.swap ? "♻️ saved" : `${G.CARDS[x.card].emoji} ${esc(G.CARDS[x.card].name)}${x.target != null ? ` → ${nm(x.target)}` : ""}`}</span>`).join("")}</div>` : ""}
         ${chartView === "hydro" || !r.prof ? hydrograph(s, me) : profileSvg(s, me)}
         <div class="sn-res">
           <div class="sn-sum">${r.yards.map((y, i) => `<span><span class="dot" style="background:${COLORS[i]}"></span>${nm(i)} ${y.depth.toFixed(2)} ft · <span class="neg">−${money(y.damage + y.bill)}</span></span>`).join("")}</div>
@@ -439,8 +446,9 @@ startRoom({
         ? (st.blockWins ? `🏘️ The block made it! Avg net worth ${money(st.avg)}` : `🌊 The block went under (avg ${money(st.avg)}${st.creekOk ? "" : ", creek destroyed"})`)
         : `🏆 ${nm(st.rank[0].p)} ${st.rank[0].p === me ? "win" : "wins"} with ${money(st.rank[0].worth)}`;
     } else if (replaying) status = "⛈️ Here comes the storm…";
-    else if (myTurn) status = selCard ? (needsTarget ? "Pick a neighbour" : "Play it?") : "Your turn — pick a card";
-    else status = `Waiting for ${nm(s.turn)}…`;
+    else if (myTurn) status = selCard ? (needsTarget ? "Pick a neighbour" : "Play it?") : "Pick a card — everyone picks at once";
+    else if (myPick) status = `✓ Locked in · waiting for ${waitingOn.map(nm).join(", ")}`;
+    else status = `Waiting for ${waitingOn.map(nm).join(", ")}…`;
 
     // ---------- hand ----------
     let hand = "";
@@ -473,6 +481,11 @@ startRoom({
             <button class="ghost" id="swap">♻️ Swap it & save</button>
           </div></div>`;
       }
+    }
+    if (myPick && !s.finished) {
+      const c = myPick.card ? G.CARDS[myPick.card] : null;
+      hand += `<div class="sn-locked">${c ? `${c.emoji} <b>${esc(c.name)}</b>${myPick.target >= 0 ? ` on ${nm(myPick.target)}` : ""}` : "♻️ <b>Saving up</b>"}
+        <span class="muted small">face down until everyone picks</span><button class="ghost small" id="unpick">Take back</button></div>`;
     }
     let end = "";
     if (s.finished) {
@@ -539,6 +552,8 @@ startRoom({
       chartView = chartView === "hydro" ? "profile" : "hydro"; localStorage.setItem("sn:chart", chartView); rerender();
     });
     el.querySelector("#replay")?.addEventListener("click", () => { replay.start = performance.now(); replay.done = false; rerender(); });
+    el.querySelector("#skip")?.addEventListener("click", () => { replay.start = performance.now() - REPLAY_MS; });
+    el.querySelector("#unpick")?.addEventListener("click", () => act((st) => G.unpick(st, ctx.uid)));
     el.querySelector("#model")?.addEventListener("click", () => { modelView = !modelView; localStorage.setItem("sn:model", modelView ? "1" : "0"); rerender(); });
     el.querySelector("#inp")?.addEventListener("click", () => downloadInp(s));
     el.querySelector(".sn-more")?.addEventListener("toggle", (e) => { showMore = e.target.open; });
