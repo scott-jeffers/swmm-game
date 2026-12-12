@@ -11,12 +11,20 @@ Static site, no build step for the game, Firebase Realtime Database for lobbies.
 - `engine/swmm.js` — loads the wasm with a tiny in-memory WASI layer; `run(inp, {watch, every})` returns frames, peaks, totals.
 - `shared/` — copied from Scotts-Game-Room (`room.js` lobby + bots, `firebase.js`, `fx.js`, `style.css`).
   Small local edits: header back label, version tag, page title.
-- `tools/test.mjs` — full bot games through real SWMM (`node tools/test.mjs`). `tools/tune.mjs` — storm depths per card.
+- `tools/test.mjs` — model checks + full bot games through real SWMM. `tools/tune.mjs` — what cards do per storm. `tools/balance.mjs` — many bot games, win rates.
+- `docs/swmm-network.png` — diagram of the network `buildInp` writes (v0.1 for comparison).
 
 ## How a round works
-Each player plays one card (changes their yard's SWMM parameters). After the last seat plays, `resolveStorm`
-builds the .inp, runs SWMM synchronously inside the Firebase transaction (deterministic, ~20 ms),
-scores damage from each yard pond's peak depth and stores compact replay frames in state.
+Each player plays one card (costs savings, changes the SWMM model) or swaps. After the last seat plays, `resolveStorm`
+calls `simulate`: builds the .inp, runs SWMM synchronously inside the Firebase transaction (deterministic, ~20 ms),
+scores yard depth + street flooding against home value and the stormwater fee + creek bill against savings,
+and stores compact replay frames (layout in `frameIndex(n)`) and pipe capacities in `s.storm`.
+
+## Model balance (keep these true when tuning; tests check most of them)
+- Fresh block, 10-yr storm: yards ~0.8 ft, street dry, creek just under the erosive flow (`creekErode(n)`).
+- One player upsizing helps them a lot in mid storms; everyone upsizing floods the street by the 25-yr and erodes the creek.
+- Keep cards mostly win in frequent storms (2–10 yr) and on fees; yards pool over the 0.75 ft property lines in big storms.
+- `node tools/balance.mjs 4 4`: co-op hard bots win about half, medium a quarter, easy rarely.
 
 ## Conventions
 - Mobile-first: one screen, big buttons at the bottom. Desktop puts the board left and the hand right.

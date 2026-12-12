@@ -144,8 +144,9 @@ export async function loadSwmm(source, { log } = {}) {
    * inp   — the .inp text
    * watch — { subcatch: [names], node: [names], link: [names] } to record over time
    * every — seconds between recorded frames (default 300)
-   * Returns { ok, error, frames: [{t, sub:{name:{runoff,rain}}, node:{name:{depth,overflow,volume}}, link:{name:{flow}}}],
-   *           peak, total, report, massBalance }
+   * Returns { ok, error, frames: [{t, sub:{name:{runoff,rain}}, node:{name:{depth,overflow,volume,inflow}}, link:{name:{flow}}}],
+   *           peak, total: {flood, runoff, vol (signed link volume)}, final: {node}, report,
+   *           massBalance: {runoff, flow} (continuity errors, %) }
    */
   function run(inp, { watch = {}, every = 300 } = {}) {
     wasi.reset();
@@ -154,7 +155,8 @@ export async function loadSwmm(source, { log } = {}) {
     let ok = true, error = "";
     const frames = [];
     const peak = { node: {}, link: {}, sub: {} };
-    const total = { flood: {}, runoff: {} };   // ft3 over the storm
+    const total = { flood: {}, runoff: {}, vol: {} };   // ft3 over the storm (vol: signed link volume)
+    const final = { node: {} };
     try {
       let rc = x.swmm_open(a, b, c);
       if (rc) throw new Error(errText() || `swmm_open error ${rc}`);
@@ -167,7 +169,7 @@ export async function loadSwmm(source, { log } = {}) {
       });
       const subs = idx(P.SUBCATCH, watch.subcatch), nodes = idx(P.NODE, watch.node), links = idx(P.LINK, watch.link);
       for (const [n] of nodes) { peak.node[n] = { depth: 0, overflow: 0 }; total.flood[n] = 0; }
-      for (const [n] of links) peak.link[n] = { flow: 0 };
+      for (const [n] of links) { peak.link[n] = { flow: 0 }; total.vol[n] = 0; }
       for (const [n] of subs) { peak.sub[n] = { runoff: 0 }; total.runoff[n] = 0; }
       const tp = x.malloc(8); let last = 0, nextFrame = 0;
       for (;;) {
@@ -186,24 +188,29 @@ export async function loadSwmm(source, { log } = {}) {
           const d = x.swmm_getValue(P.NODE_DEPTH, i), o = x.swmm_getValue(P.NODE_OVERFLOW, i);
           total.flood[n] += o * dt;
           const pk = peak.node[n]; pk.depth = Math.max(pk.depth, d); pk.overflow = Math.max(pk.overflow, o);
-          fr.node[n] = { depth: d, overflow: o, volume: x.swmm_getValue(P.NODE_VOLUME, i) };
+          fr.node[n] = { depth: d, overflow: o, volume: x.swmm_getValue(P.NODE_VOLUME, i), inflow: x.swmm_getValue(P.NODE_INFLOW, i) };
+          pk.inflow = Math.max(pk.inflow || 0, fr.node[n].inflow);
+          final.node[n] = fr.node[n];
         }
         for (const [n, i] of links) {
           const q = x.swmm_getValue(P.LINK_FLOW, i);
           peak.link[n].flow = Math.max(peak.link[n].flow, Math.abs(q));
+          total.vol[n] += q * dt;
           fr.link[n] = { flow: q };
         }
         if (t >= nextFrame) { frames.push(fr); nextFrame += every; }
       }
       x.free(tp);
+      x.swmm_end();
+      // continuity errors are only computed once the run has ended
       const mb = x.malloc(12); x.swmm_getMassBalErr(mb, mb + 4, mb + 8);
       const dv = new DataView(x.memory.buffer);
       var massBalance = { runoff: dv.getFloat32(mb, true), flow: dv.getFloat32(mb + 4, true) };
       x.free(mb);
-      x.swmm_end(); x.swmm_report();
+      x.swmm_report();
     } catch (e) { ok = false; error = e.message; }
     finally { x.swmm_close(); [a, b, c].forEach((p) => x.free(p)); }
-    return { ok, error, frames, peak, total, massBalance, report: wasi.read("model.rpt") };
+    return { ok, error, frames, peak, total, final, massBalance, report: wasi.read("model.rpt") };
   }
 
   return { run, version: x.swmm_getVersion() };
