@@ -459,7 +459,7 @@ function recapHtml(s, nm) {
   const piped = ids.reduce((a, i) => a + sum("piped", i), 0);
   const aw = [
     ["🧽 Sponge of the year", sponge, `soaked or held ${Math.round(sum("soaked", sponge) / rain * 100)}% of the rain on the lot`],
-    ["☀️ Driest yard", dry, `averaged ${(sum("depth", dry) / h.length).toFixed(2)} ft at the peak`],
+    ["☀️ Driest yard", dry, `averaged ${Math.round(sum("depth", dry) / h.length * 12)} in at the peak`],
     ["🚿 Firehose", pipe, `piped ${plainVol(sum("piped", pipe))} to the street`],
   ];
   if (sum("nbr", spill) > 300) aw.push(["🌊 Worst neighbour", spill, `sent ${plainVol(sum("nbr", spill))} next door`]);
@@ -592,8 +592,8 @@ startRoom({
   options: [
     { key: "mode", label: "Mode", help: "Compete: the driest yard wins. Co-op: keep the creek healthy together.",
       choices: [{ v: "compete", label: "Compete" }, { v: "coop", label: "Co-op" }] },
-    { key: "years", label: "Each round is…", help: "More years per round = bigger storms more often.",
-      def: "5", choices: [{ v: "1", label: "1 year (calm)" }, { v: "5", label: "5 years" }, { v: "10", label: "10 years (wild)" }] },
+    { key: "years", label: "Storm odds", help: "Real: each round is one year, so a 1-year storm is the most likely. Wild: each round is five years of storms.",
+      def: "1", choices: [{ v: "1", label: "Real (one year a round)" }, { v: "5", label: "Wild (five years a round)" }] },
     { key: "rounds", label: "Rounds", def: "8", choices: [{ v: "6", label: "6" }, { v: "8", label: "8" }, { v: "10", label: "10" }] },
     { key: "scene", label: "Neighbourhood", help: "Where the block is. Each one teaches a different problem.", def: "suburb",
       choices: Object.entries(G.SCENES).map(([v, x]) => ({ v, label: `${x.emoji} ${x.name}` })) },
@@ -645,7 +645,7 @@ startRoom({
         if (s.mode === "coop") { st.blockWins ? (toast("🏘️ The block made it!", "gold"), confetti(), sfx.win()) : (toast("🌊 The block went under", "pink"), sfx.lose()); }
         else if (playing && st.rank[0].p === me) { toast("🏆 You stayed driest!", "gold"); confetti(220); sfx.win(); }
         else { toast(`🏆 ${nm(st.rank[0].p)} wins`, "gold"); }
-      }, REPLAY_MS);
+      }, REPLAY_MS + (replay ? replay.pre : 0));
     }
     if (!same || !myTurn) sel = -1;
     prev = s;
@@ -680,7 +680,7 @@ startRoom({
       targetable: (i) => canAct && needsTarget && affordable && selTargets.includes(i) });
 
     // ---------- storm banner ----------
-    const odds = G.stormOdds(s.years);
+    const odds = G.stormOdds(G.stormWindow(s, s.round));
     const wideHud = window.matchMedia("(min-width: 700px)").matches;
     const nextKnown = playing && s.peek[me] && !s.finished;
     const big = odds.filter((o) => o.T >= 25).reduce((a, o) => a + o.p, 0);
@@ -704,12 +704,12 @@ startRoom({
         // the storm roll: a die weighted by the odds, 2-year most likely, 100-year least
         const since = performance.now() - replay.start;
         if (since < replay.pre) {
-          const odds = G.stormOdds(s.years).filter((o) => o.p > 0.004), fl = odds.map((o) => Math.max(o.p, 0.09)), tot = fl.reduce((a, b) => a + b, 0);
+          const win = G.stormWindow(s, s.storm.round), odds = G.stormOdds(win).filter((o) => o.p > 0.004), fl = odds.map((o) => Math.max(o.p, 0.09)), tot = fl.reduce((a, b) => a + b, 0);
           const hit = odds.findIndex((o) => o.T === s.storm.T), before = fl.slice(0, Math.max(0, hit)).reduce((a, b) => a + b, 0);
           const end = hit < 0 ? 50 : ((before + fl[hit] / 2) / tot) * 100, d = Math.round(replay.build - since);
           const shade = (T) => ["#9fd3f0", "#79bde8", "#4f9fd9", "#2f7dc2", "#245fa3", "#1d4580", "#172f5c"][Math.min(6, G.STORMS.findIndex((x) => x.T === T))];
           overlay += `<div class="sn-roll" style="animation-delay:${d}ms" aria-live="polite">
-            <div class="rl-title">🎲 Rolling the storm <span class="rl-unit">(years)</span></div>
+            <div class="rl-title">${win > s.years ? `🎲 The big one: the worst storm of the next ${win} years` : win > 1 ? `🎲 The worst storm of the next ${win} years` : "🎲 Rolling this year's biggest storm"} <span class="rl-unit">(years)</span></div>
             <div class="rl-strip">${odds.map((o, k) => `<span class="rl-seg" style="--f:${fl[k]};--c:${shade(o.T)};${k === hit ? `animation-delay:${d + 2100}ms` : ""}" ${k === hit ? "data-hit" : ""}><b>${o.T}</b><i>${Math.round(o.p * 100)}%</i></span>`).join("")}
               <span class="rl-drop" style="--end:${end.toFixed(1)}%;animation-delay:${d}ms">💧</span></div>
             <div class="rl-result" style="animation-delay:${d + 2150}ms">${esc(st.name)}: ${st.depth}″ of rain</div></div>`;
@@ -732,7 +732,7 @@ startRoom({
     }
     if (playing) { const tot = G.budgetFor(s.rounds), pct = Math.max(0, Math.min(100, (s.cash[me] / tot) * 100));
       sub += ` · <span class="sn-budget" title="Budget left"><i style="width:${pct.toFixed(0)}%"></i></span>${money(s.cash[me])}`; }
-    if (s.finished) {
+    if (s.finished && !replaying) {
       const st = G.standings(s);
       status = s.mode === "coop"
         ? (st.blockWins ? `🏞️ The creek made it with ♥ ${s.creek}/${G.CREEK.start}!` : `🌊 The creek is down to ♥ ${s.creek}. The block needed ${G.CREEK_GOAL}.`)
@@ -788,7 +788,7 @@ startRoom({
         <button class="${g === -1 ? "on" : ""}" data-guess="-1">Nobody</button></div>`;
     }
     let end = "";
-    if (s.finished) {
+    if (s.finished && !replaying) {
       const st = G.standings(s);
       end = `${s.mode === "coop" ? "" : `<ol class="sn-final">${st.rank.map((r) => `<li>${nm(r.p)}: ${r.wet} in of water</li>`).join("")}</ol>`}
         ${recapHtml(s, nm)}
@@ -893,8 +893,8 @@ startRoom({
     el.querySelector(".sn-more")?.addEventListener("toggle", (e) => { showMore = e.target.open; });
     el.querySelector(".sn-log")?.addEventListener("click", () => { showLog = !showLog; rerender(); });
     el.querySelector("#odds")?.addEventListener("click", () => { modal(`${!s.finished && s.event !== "none" ? `<h2>${ev.emoji} ${esc(ev.name)}</h2><p>${esc(ev.text)}</p>` : ""}<h2>⛈️ Storm odds</h2>
-      <p class="muted">Each round stands for ${s.years} year${s.years > 1 ? "s" : ""}. The storm is the biggest one in that window:
-      the chance it reaches a T-year storm is 1 − (1 − 1/T)<sup>${s.years}</sup>.</p>
+      <p class="muted">Each round stands for ${s.years} year${s.years > 1 ? "s" : ""}, and the last round for the next ${G.FINALE_YEARS}. The storm is the biggest one in that time.
+      A T-year storm has a 1-in-T chance in any year, so over Y years the chance of at least that storm is 1 − (1 − 1/T)<sup>Y</sup>.</p>
       <table class="sn-odds">${odds.map((o) => `<tr><td>${G.storm(o.T).name}</td><td>${G.storm(o.T).depth}″</td><td>${(o.p * 100).toFixed(1)}%</td></tr>`).join("")}</table>
       <p class="muted small">2-hour rainfall depths, roughly NOAA Atlas 14 for the Philadelphia area.</p>
       ${s.history.length ? `<h3>So far</h3><p>${s.history.map((h) => `R${h.round}: ${h.T}-yr`).join(" · ")}</p>` : ""}

@@ -41,6 +41,10 @@ const s4 = () => G.normalize(G.newState(players(4)));
   assert.ok(r.streets.some(Boolean), "street floods");
   assert.ok(r.creekLoss > 0, "creek erodes");
 }
+{ // a fresh block's 5-year storm leaves the creek alone; its 10-year storm scours it
+  assert.equal(G.simulate(s4(), 5).creekLoss, 0, "5-yr storm leaves the creek alone");
+  assert.ok(G.simulate(s4(), 10).creekLoss >= 1, "10-yr storm scours the creek");
+}
 { // keeping water on the lot pipes less to the street and keeps the yard drier
   const a = s4(), b = s4(); b.yards[0].imperv = 15; b.yards[0].seep = 2;
   const ra = G.simulate(a, 10).yards[0], rb = G.simulate(b, 10).yards[0];
@@ -143,7 +147,7 @@ assert.equal(G.timeOut(tm, ["b1"]), undefined, "no double time-out");
   assert.ok(s.guess.every((x) => x === -2), "guesses reset");
   assert.ok(s.history[0].piped.length === 2 && s.history[0].cards.length === 2, "history keeps the recap numbers");
   while (!s.finished) {
-    if (s.round === s.rounds) assert.ok(s.next >= 10 && s.event === "none", "finale storm is 10-yr or bigger");
+    if (s.round === s.rounds) assert.ok(G.stormWindow(s, s.round) === 10 && s.event === "none", "finale rolls the worst storm of a decade");
     s = G.swap(G.swap(s, "b0", 0), "b1", 0);
   }
 }

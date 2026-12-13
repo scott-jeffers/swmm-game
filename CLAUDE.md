@@ -56,10 +56,14 @@ and stores compact replay frames (layout in `frameIndex(n)`) and pipe capacities
   in at `spot()`; `paintFrame` animates roof streams, flow-width pipes, droplets, spill chevrons, gutters, ripples and creek scour.
 
 ## Model balance (keep these true when tuning; tests check most of them)
-- Fresh block, 10-yr storm: yards ~0.8 ft, street dry, creek just under the erosive flow (`creekErode(n)`).
+- Storm odds are real by default: each round is one year (`s.years` 1), so the roll is the year's biggest storm (1-yr 50%, 2-yr 30%,
+  5-yr 10%, 10-yr 6%, 25/50/100-yr 2/1/1%). The last round rolls the worst storm of the next `FINALE_YEARS` (10) via `stormWindow`.
+  "Wild" (5 years a round) is the other choice. `tools/creekpeaks.mjs` prints a fresh block's creek peak per storm.
+- Fresh block, 10-yr storm: yards ~0.8 ft, street dry. The creek scours from a fresh block's 5-to-10-yr peak (`creekErode(n)`):
+  a fresh 5-yr storm costs nothing, a 10-yr storm about 2 hearts, 25-yr+ about 4.
 - One player upsizing helps them a lot in mid storms; everyone upsizing floods the street by the 25-yr and erodes the creek.
 - Keep cards mostly win in frequent storms (2–10 yr); yards pool over the 0.75 ft property lines in big storms.
-- `node tools/balance.mjs 4 4`: with `CREEK_GOAL` 7, co-op hard bots win most games, medium about half, easy rarely.
+- `YEARS=1 node tools/balance.mjs 4 4`: with `CREEK_GOAL` 6, co-op bots win about half to three quarters; real odds make luck matter.
 - `node tools/strategy.mjs 3 12 hoard easy medium`: never playing a card (hoard) must lose to easy most of the time.
 
 ## Conventions

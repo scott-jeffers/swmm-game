@@ -37,8 +37,10 @@ export const DEPTH = { soggy: 0.35, flooded: 0.75, house: 1.2, max: 1.8 };
 export const STREET_FLOOD = 0.1;                   // ft of water over the inlet rim that counts as a flooded street
 export const CREEK = { start: 10, maxLoss: 5 };   // creek health points; most it can lose in one storm
 /** Erosive flow at the outfall (cfs) — just above what a fresh block sends in a 10-year storm. Loses a point per step above it. */
-export const creekErode = (n) => ({ 2: 7.5, 3: 7.8, 4: 15 }[n] || 15);
-export const creekStep = (n) => creekErode(n) / 15;
+// The creek starts to scour at about a fresh block's 5-year peak (real channels erode from "bankfull", a 1–2 year flow,
+// up; we start a little higher so a game isn't lost to ordinary rain), and loses about 2 hearts in a fresh 10-year storm.
+export const creekErode = (n) => ({ 2: 5.7, 3: 5.85, 4: 11.3 }[n] || 11.3);
+export const creekStep = (n) => ({ 2: 0.67, 3: 0.78, 4: 1.5 }[n] || 1.5);
 /**
  * Parcel stormwater fee, charged every round like Philadelphia's: by the lot's impervious area, less credits for
  * managing runoff on the lot. Roof storage (barrels, green roof) credits the roof; yard storage and soakage credit the lot.
@@ -73,7 +75,7 @@ export const WET = [
 export function wetPoints(depth) {
   return Math.max(0, Math.round(depth * 12));
 }
-export const CREEK_GOAL = 7;                     // co-op: the block wins if the creek ends with at least this many hearts
+export const CREEK_GOAL = 6;                     // co-op: the block wins if the creek ends with at least this many hearts
 
 // ---------------------------------------------------------------- scenarios (lobby option)
 // imperv: each lot's paved share at the start; upAc/upImperv: the uphill neighbourhood draining into each street;
@@ -155,6 +157,9 @@ export function stormOdds(years) {
     return { T: s.T, p: atLeast(s.T) - (next ? atLeast(next.T) : 0) };
   });
 }
+/** Years the storm for a round stands for: each round is `s.years`, and the last round is the biggest storm of a decade. */
+export const FINALE_YEARS = 10;
+export const stormWindow = (s, round) => (round >= s.rounds ? Math.max(FINALE_YEARS, s.years) : s.years);
 export function rollStorm(years, rng = Math.random) {
   let r = rng();
   for (const o of stormOdds(years)) { if ((r -= o.p) < 0) return o.T; }
@@ -244,7 +249,7 @@ export function newState(players, options = {}, rng = Math.random) {
   const ps = players.slice(0, 4);
   const order = ps.map((p) => p.uid);
   const n = order.length;
-  const years = +options.years || 5;
+  const years = +options.years || 1;
   const sc = SCENES[options.scene] ? options.scene : "suburb";
   const rounds = +options.rounds || 8;
   return {
@@ -270,7 +275,7 @@ export function newState(players, options = {}, rng = Math.random) {
     hands: order.map(() => dealHand(rng)),
     picks: order.map(() => null),
     roundAt: Date.now(),
-    next: rounds === 1 ? Math.max(10, rollStorm(years, rng)) : rollStorm(years, rng),
+    next: rollStorm(rounds === 1 ? Math.max(FINALE_YEARS, years) : years, rng),
     peek: order.map(() => false),
     history: [],
     last: null,          // last card played {n, p, card, target}
@@ -612,8 +617,7 @@ export function resolveStorm(s, sim = simulator, T = s.next) {
   s.round++;
   if (s.round > s.rounds) s.finished = true;
   else {
-    s.next = rollStorm(s.years);
-    if (s.round === s.rounds) s.next = Math.max(10, s.next);    // the finale: the last storm is a 10-year storm or bigger
+    s.next = rollStorm(stormWindow(s, s.round));              // the finale rolls the biggest storm of the next ten years
     s.event = s.round === s.rounds ? "none" : rollEvent();
   }
   return s;

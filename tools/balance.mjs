@@ -12,7 +12,7 @@ for (const mode of ["compete", "coop"]) for (const lineup of [["easy"], ["medium
   const t = (tally[key] = { wet: 0, cash: 0, creek: 0, wins: 0, byLevel: {} });
   for (let g = 0; g < games; g++) {
     const players = Array.from({ length: n }, (_, i) => ({ uid: "b" + i, name: "B" + i }));
-    let s = G.newState(players, { mode, rounds: 8, years: 5 });
+    let s = G.newState(players, { mode, rounds: 8, years: +(process.env.YEARS || 5) });
     const lv = players.map((_, i) => lineup[(i + g) % lineup.length]);
     while (!s.finished) {
       const p = s.turn;
