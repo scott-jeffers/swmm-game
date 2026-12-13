@@ -195,13 +195,18 @@ function juice(el, s, f, t) {
   if (!wrap || !replay) return;
   if (t > 0 && !replay.thunder) {
     replay.thunder = true;
-    if (s.storm.T >= 10) { wrap.classList.remove("flash"); void wrap.offsetWidth; wrap.classList.add("flash"); sfx.thunder(s.storm.T >= 50 ? 1 : 0.6); buzz(60); }
+    if (s.storm.T >= 10) {
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        wrap.classList.add("flash"); setTimeout(() => wrap.classList.remove("flash"), 800);
+      }
+      sfx.thunder(s.storm.T >= 50 ? 1 : 0.6); buzz(60);
+    }
   }
   replay.hit = replay.hit || {};
   s.order.forEach((_, i) => {
     if (!replay.hit[i] && f[fi.yard + i] >= G.DEPTH.house) {
       replay.hit[i] = true; sfx.splash();
-      wrap.classList.remove("shake"); void wrap.offsetWidth; wrap.classList.add("shake");
+      wrap.classList.add("shake"); setTimeout(() => wrap.classList.remove("shake"), 500);
       if (i === me) buzz([40, 30, 40]);
     }
   });
@@ -552,7 +557,7 @@ startRoom({
   id: "storm-neighbors",
   title: "Storm Neighbors",
   emoji: "⛈️",
-  version: "0.9",
+  version: "0.9.1",
   minPlayers: 2,
   maxPlayers: 4,
   rules: RULES,
@@ -650,7 +655,7 @@ startRoom({
     const stormLine = s.finished ? "Game over" : nextKnown || s.teach
       ? `${s.teach ? "🧑‍🏫" : "📻"} Next: <b>${G.storm(s.next).name}</b>`
       : finale ? `🎬 Finale: <b>10-yr+</b>`
-      : wideHud ? `<b>${Math.round(big * 100)}%</b> chance of a 25-yr+ storm` : `25-yr+: <b>${Math.round(big * 100)}%</b>`;
+      : wideHud ? `<b>${Math.round(big * 100)}%</b> chance of a 25-yr+ storm` : `⛈️ <b>${Math.round(big * 100)}%</b>`;
     const ev = G.EVENTS[s.event] || G.EVENTS.none;
 
     // ---------- storm bar (the board stays the hero; the charts live in the Storm report sheet) ----------
@@ -662,11 +667,10 @@ startRoom({
           <span class="hud-name">⛈️ <b>${esc(st.name)}</b> <span class="muted">${st.depth}″</span></span>
           ${spark(s, me)}<span class="sn-clock"></span>${replaying ? "" : `<span class="hud-more">Report</span>`}</button>`;
       if (replaying) {
-        if (s.last && s.last.shown) overlay += `<div class="sn-reveal">${s.last.shown.map((x) => `<span class="${x.fizzle ? "fizzle" : ""}"><i class="dot" style="background:${COLORS[x.p]}"></i>${nm(x.p)} ${x.swap ? "♻️ saved" : `${G.CARDS[x.card].emoji} ${esc(G.CARDS[x.card].name)}${x.target != null ? ` → ${nm(x.target)}` : ""}`}</span>`).join("")}</div>`;
         overlay += `<button class="sn-skip" id="skip">⏭ Skip</button>`;
       } else if (!selCard || wide) {
         const l = lessonLines(s, me)[0];
-        if (l) overlay += `<button class="sn-caption" id="report2"><span>${l}</span><b>Storm report</b></button>`;
+        if (l && wide) overlay += `<button class="sn-caption" id="report2"><span>${l}</span><b>Storm report</b></button>`;
       }
     }
 
@@ -678,9 +682,9 @@ startRoom({
       status = s.mode === "coop"
         ? (st.blockWins ? `🏘️ The block made it! Avg net worth ${money(st.avg)}` : `🌊 The block went under (avg ${money(st.avg)}${st.creekOk ? "" : ", creek destroyed"})`)
         : `🏆 ${nm(st.rank[0].p)} ${st.rank[0].p === me ? "win" : "wins"} with ${money(st.rank[0].worth)}`;
-    } else if (replaying) status = "⛈️ Here comes the storm…";
-    else if (myTurn) status = selCard ? (needsTarget ? "Pick a neighbour: tap a glowing yard" : "Play it?") : "Pick a card — everyone picks at once";
-    else if (myPick) status = `✓ Locked in · waiting for ${waitingOn.map(nm).join(", ")}`;
+    } else if (replaying) status = "⛈️ Storm!";
+    else if (myTurn) status = selCard ? (needsTarget ? "Tap a glowing yard" : "Play it?") : "Pick a card";
+    else if (myPick) status = `✓ Waiting for ${waitingOn.map(nm).join(", ")}`;
     else status = `Waiting for ${waitingOn.map(nm).join(", ")}…`;
 
     // ---------- hand ----------
@@ -691,7 +695,7 @@ startRoom({
         return `<button class="sn-card k-${c.kind} h-${c.how} ${sel === k ? "sel" : ""} ${ok ? "" : "dead"}" data-slot="${k}" ${canAct ? "" : "disabled"}>
           <span class="cost">${G.cardCost(s, cid) ? "$" + G.cardCost(s, cid) + "k" : "free"}${G.cardCost(s, cid) < c.cost ? " 🎁" : ""}</span>
           <span class="e">${c.emoji}</span><span class="t">${esc(c.name)}</span>
-          <span class="fx" aria-hidden="true">${fxRow(cid)}</span>
+
         </button>`;
       }).join("")}${myPick ? (() => {
         const c = myPick.card ? G.CARDS[myPick.card] : null;
@@ -711,8 +715,8 @@ startRoom({
           } else if (selCard !== "forecast") pv = previewHtml(s, me, previewMove(s, me, selCard, null), selCard);
         }
         const cc = G.cardCost(s, selCard);
-        detail = `<div class="sn-detail"><button class="sn-close" id="close" aria-label="Close">✕</button><p><b>${c.emoji} ${esc(c.name)}</b> <span class="pill">${cc ? money(cc) : "free"}${cc < c.cost ? " 🎁 grant" : ""}</span> — ${esc(c.text)}</p>
-          <p class="learn">📘 ${esc(c.learn)}</p>
+        detail = `<div class="sn-detail"><button class="sn-close" id="close" aria-label="Close">✕</button><p><b>${c.emoji} ${esc(c.name)}</b> <span class="pill">${cc ? money(cc) : "free"}${cc < c.cost ? " 🎁" : ""}</span></p>
+          <details class="learnmore"><summary>What it does</summary><p class="small">${esc(c.text)}</p><p class="learn">📘 ${esc(c.learn)}</p></details>
           ${!selTargets.length ? `<p class="muted small">Can't use this right now.</p>` : !affordable ? `<p class="muted small">You can't afford this yet (you have ${money(s.cash[me])}).</p>` : ""}
           ${pv}${tbtns}
           <div class="row">
@@ -722,9 +726,9 @@ startRoom({
       }
     }
     let guessRow = "";
-    if (playing && !s.finished && !replaying) {
+    if (playing && !s.finished && !replaying && myPick) {
       const g = s.guess[me];
-      guessRow = `<div class="sn-guess" role="group" aria-label="Guess whose yard floods worst"><span>🎯 Worst flood? +${money(G.GUESS)}</span>
+      guessRow = `<div class="sn-guess" role="group" aria-label="Guess whose yard floods worst"><span>🎯 Who floods worst?</span>
         ${s.order.map((_, i) => `<button class="${g === i ? "on" : ""}" data-guess="${i}"><i class="dot" style="background:${COLORS[i]}"></i>${nm(i)}</button>`).join("")}
         <button class="${g === -1 ? "on" : ""}" data-guess="-1">Nobody</button></div>`;
     }
@@ -742,8 +746,7 @@ startRoom({
       <div class="screen sn ${modelView ? "model" : ""} ${replaying ? "replaying" : ""}">
         <div class="sn-hud">
           ${stormBar}
-          <button class="hud-next" id="odds" title="Chance the next storm is a 25-year storm or bigger">${stormLine}</button>
-          ${!s.finished && s.event !== "none" ? `<button class="hud-icon hud-event" id="event" aria-label="This round: ${esc(ev.name)}" title="${esc(ev.name)}">${ev.emoji}</button>` : ""}
+          <button class="hud-next" id="odds" title="Next storm odds${s.event !== "none" ? ` · ${esc(ev.name)}` : ""}">${!s.finished && s.event !== "none" ? ev.emoji + " " : ""}${stormLine}</button>
           <button class="hud-icon ${modelView ? "on" : ""}" id="model" aria-label="Model view">🔬</button>
           ${modelView ? `<button class="hud-icon" id="inp" aria-label="Download the SWMM .inp">⬇</button>` : ""}
         </div>
@@ -758,7 +761,7 @@ startRoom({
           <div class="sn-side">
             <div class="statusbar">${status}<span class="sn-timer"></span><span class="sub">${sub}</span></div>
             ${wide ? detail : ""}${hand}${guessRow}${end}
-            <div class="sn-log ${showLog ? "open" : ""}">${s.log.slice(0, showLog ? 24 : 1).map((l) => `<div>${esc(l)}</div>`).join("")}</div>
+            ${wide || showLog ? `<div class="sn-log ${showLog ? "open" : ""}">${s.log.slice(0, showLog ? 24 : 1).map((l) => `<div>${esc(l)}</div>`).join("")}</div>` : ""}
           </div>
         </div>
       </div>`;
@@ -831,7 +834,7 @@ startRoom({
     el.querySelector("#inp")?.addEventListener("click", () => downloadInp(s));
     el.querySelector(".sn-more")?.addEventListener("toggle", (e) => { showMore = e.target.open; });
     el.querySelector(".sn-log")?.addEventListener("click", () => { showLog = !showLog; rerender(); });
-    el.querySelector("#odds")?.addEventListener("click", () => { modal(`<h2>⛈️ Storm odds</h2>
+    el.querySelector("#odds")?.addEventListener("click", () => { modal(`${!s.finished && s.event !== "none" ? `<h2>${ev.emoji} ${esc(ev.name)}</h2><p>${esc(ev.text)}</p>` : ""}<h2>⛈️ Storm odds</h2>
       <p class="muted">Each round stands for ${s.years} year${s.years > 1 ? "s" : ""}. The storm is the biggest one in that window:
       the chance it reaches a T-year storm is 1 − (1 − 1/T)<sup>${s.years}</sup>.</p>
       <table class="sn-odds">${odds.map((o) => `<tr><td>${G.storm(o.T).name}</td><td>${G.storm(o.T).depth}″</td><td>${(o.p * 100).toFixed(1)}%</td></tr>`).join("")}</table>
