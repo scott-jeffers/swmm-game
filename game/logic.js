@@ -19,10 +19,10 @@ export const START_VALUE = 40;      // home value, $k
 export const START_CASH = 6;        // savings, $k
 export const INCOME = 4;            // saved each round, $k
 export const HAND = 4;
-export const COOP_GOAL = START_VALUE + 2;   // co-op: the block's average net worth (home + savings) at the end
+export const COOP_GOAL = START_VALUE + 5;   // co-op: the block's average net worth (home + savings) at the end
 export const PIPE_SIZES = [4, 6, 8, 10, 12];        // yard pipe, inches
 export const SEWER_SIZES = [15, 18, 21, 24, 30];    // street sewer, inches
-export const FEE_FT3 = 2500;                       // stormwater fee: $1k per this many ft³ piped to the sewer
+export const FEE_FT3 = 6000;                       // stormwater fee: $1k per this many ft³ piped to the sewer
 const ROOF_AC = 0.08, LOT_AC = 0.32;               // a 0.4 ac suburban lot
 export const LOT_FT2 = (ROOF_AC + LOT_AC) * 43560;
 const GROUND = 99.2;                               // yard low spot elevation, ft
@@ -54,6 +54,7 @@ export function parcelFee(y) {
   const billable = (ROOF_AC / a) * (1 - c.roof) + (LOT_AC / a) * (y.imperv / 100) * (1 - c.lot);
   return r1(PARCEL_FEE * billable);
 }
+export const AID = 3;                            // $k disaster aid to a household whose house took water
 export const CREEK_VIEW = 0.4;                   // $k off every home per creek point lost: a scoured creek drags the whole block's value
 export const CREEK_BILL = 1;                      // $k per creek point lost, billed by each yard's share of the piped water
 
@@ -124,7 +125,7 @@ export const CARDS = {
     text: "Swap the driveway: lot impervious −15%.",
     learn: "Impervious area drives runoff. Rain on pavement runs off almost all of it; rain on lawn mostly soaks in until the soil fills up." },
   barrels:  { emoji: "🛢️", name: "Rain barrels", kind: "self", how: "keep", cost: 1, w: 3,
-    text: "Your roof holds +0.25″ before it runs off.",
+    text: "Your roof holds +0.5″ before it runs off.",
     learn: "Depression storage: the first part of every storm fills barrels and puddles before anything runs off. Great for small storms, gone in big ones." },
   cistern:  { emoji: "🏺", name: "Underground cistern", kind: "self", how: "keep", cost: 4, w: 2,
     text: "Your yard holds +60% more water before it gets deep.",
@@ -141,23 +142,23 @@ export const CARDS = {
   pump:     { emoji: "⚡", name: "Sump pump", kind: "self", how: "send", cost: 2, w: 2,
     text: "Pump up to 0.3 cfs from your yard to the street, even against a full sewer.",
     learn: "Pumps add head: they push water into a surcharged sewer that a gravity pipe can't drain into." },
-  regrade:  { emoji: "🚜", name: "Regrade", kind: "self", how: "send", cost: 1, w: 2,
-    text: "Fill your low spot 0.3 ft. Less room for water — it spills over the property line sooner.",
+  regrade:  { emoji: "🚜", name: "Regrade", kind: "self", how: "send", cost: 2, w: 2,
+    text: "Fill your low spot 0.2 ft (once). Less room for water: it spills over the property line onto your neighbours sooner.",
     learn: "Grading decides where water goes. Filling your low spot doesn't make water disappear; it moves to whoever is lower." },
   berm:     { emoji: "⛰️", name: "Berm", kind: "line", how: "keep", cost: 1, w: 3,
-    text: "Raise a property line you share by 0.4 ft. Keeps water on both sides of it.",
+    text: "Raise a property line you share by 0.4 ft and dig out your side: your yard holds +25% more, and less spills in from next door.",
     learn: "A weir only passes water once the water is higher than its crest. Raise the crest and the water stays put — and gets deeper." },
   city:     { emoji: "🏛️", name: "Petition the city", kind: "block", how: "send", cost: 2, w: 1,
-    text: "Upsize the street sewer for the whole block, one size.",
+    text: "Upsize the street sewer for the whole block, one size. A special assessment bills you $2k and every neighbour $1k.",
     learn: "Public conveyance: a bigger trunk sewer gives every yard room to drain — and sends a bigger peak to the creek." },
   forecast: { emoji: "📻", name: "Weather radio", kind: "self", how: "other", cost: 0, w: 2,
-    text: "See the next storm before it hits.",
+    text: "See next round's storm before you pick again.",
     learn: "Return periods: a 10-year storm has a 10% chance each year. Over 5 years that's a 41% chance of at least one." },
   leaves:   { emoji: "🍂", name: "Leaf pile", kind: "foe", how: "other", cost: 0, w: 2,
-    text: "Rake your leaves onto a neighbour's pipe. It runs at half size next storm.",
+    text: "Rake your leaves onto a neighbour's pipe: it runs at 60% size next storm, carrying about a quarter of the flow. Careful: if their yard overflows, it spills back to you.",
     learn: "Clogging: a pipe's capacity drops fast with its diameter (roughly D^2.67 by Manning). Half the size carries about a sixth of the flow." },
   downspout:{ emoji: "😈", name: "Aim the downspouts", kind: "foe", how: "send", cost: 0, w: 2,
-    text: "Point your roof leaders at a neighbour. Your roof now drains to their yard.",
+    text: "Point your roof leaders and driveway drain at a neighbour. Your roof and paving now drain into their yard.",
     learn: "Routing: a subcatchment's outlet decides where its runoff goes. Changing it moves the problem, it doesn't solve it." },
   code:     { emoji: "📋", name: "Code enforcement", kind: "self", how: "other", cost: 0, w: 1,
     text: "Undo every neighbour's downspout aimed at you and clear your pipe.",
@@ -201,6 +202,7 @@ export function newState(players, options = {}, rng = Math.random) {
     creek: CREEK.start,
     hands: order.map(() => Array.from({ length: HAND }, () => drawCard(rng))),
     picks: order.map(() => null),
+    roundAt: Date.now(),
     next: rollStorm(years, rng),
     peek: order.map(() => false),
     history: [],
@@ -228,6 +230,7 @@ export function normalize(s) {
   s.log = s.log || [];
   s.last = s.last || null;
   s.picks = s.order.map((_, i) => (s.picks && s.picks[i]) || null);
+  s.forecast = s.forecast || [];
   s.storm = s.storm || null;
   s.turn = firstOpen(s);
   s.n = s.n || 0;
@@ -245,7 +248,7 @@ export function targets(s, p, card) {
     case "pavers": return y.imperv > 5 ? [null] : [];
     case "drain": return y.drain < PIPE_SIZES.length - 1 ? [null] : [];
     case "barrels": return y.roofStore < 1.0 ? [null] : [];
-    case "regrade": return y.raise < 0.3 ? [null] : [];
+    case "regrade": return y.raise < 0.1 ? [null] : [];
     case "pump": return y.pumps < 3 ? [null] : [];
     case "drywell": return y.seep < 4.5 ? [null] : [];
     case "cistern": return y.store < 2.8 ? [null] : [];
@@ -269,16 +272,16 @@ function apply(s, p, card, t) {
     case "garden": y.imperv = Math.max(5, y.imperv - 10); y.store = Math.min(1.5, +(y.store + 0.15).toFixed(2)); y.seep = +(y.seep + 0.5).toFixed(2); break;
     case "pavers": y.imperv = Math.max(5, y.imperv - 15); break;
     case "drain": y.drain++; break;
-    case "barrels": y.roofStore = Math.min(1.0, +(y.roofStore + 0.25).toFixed(2)); break;
-    case "regrade": y.raise = +(y.raise + 0.3).toFixed(2); break;
+    case "barrels": y.roofStore = Math.min(1.0, +(y.roofStore + 0.5).toFixed(2)); break;
+    case "regrade": y.raise = +(y.raise + 0.2).toFixed(2); break;
     case "pump": y.pumps++; break;
     case "drywell": y.seep = +(y.seep + 1.5).toFixed(2); break;
     case "cistern": y.store = +(y.store + 0.6).toFixed(2); break;
     case "greenroof": y.roofStore = +(y.roofStore + 1).toFixed(2); y.roofN = 0.1; break;
-    case "city": s.sewer++; break;
-    case "forecast": s.peek[p] = true; break;
+    case "city": s.sewer++; s.cash = s.cash.map((c, i) => (i === p ? c : r1(Math.max(0, c - 1)))); break;
+    case "forecast": s.forecast = [...(s.forecast || []), p]; break;
     case "code": s.yards.forEach((o) => { if (o.roofTo === p) o.roofTo = -1; }); y.clogged = false; break;
-    case "berm": s.crest[lineKey(p, t)] = +(s.crest[lineKey(p, t)] + 0.4).toFixed(2); break;
+    case "berm": s.crest[lineKey(p, t)] = +(s.crest[lineKey(p, t)] + 0.4).toFixed(2); y.store = +(y.store + 0.25).toFixed(2); break;
     case "leaves": s.yards[t].clogged = true; break;
     case "downspout": y.roofTo = t; break;
   }
@@ -313,6 +316,22 @@ export function swap(s, uid, slot, sim = simulator) {
   const card = s.hands[p].splice(slot, 1)[0];
   s.picks[p] = { swap: card };
   return endPick(s, sim);
+}
+
+/** Pick timer: players who haven't picked in time save up instead (keeps one absent player from freezing the game). */
+export const PICK_SECS = 90, AWAY_SECS = 20;
+export function timeOut(s, uids, sim = simulator) {
+  s = normalize(s);
+  let changed = false;
+  for (const uid of uids) {
+    const p = s.order.indexOf(uid);
+    if (!canPick(s, p) || !s.hands[p].length) continue;
+    s.log.unshift(`⏰ ${pName(s, p)} ran out of time and saved up`);
+    s = swap(s, uid, 0, sim);
+    changed = true;
+    if (!s.picks.some(Boolean)) break;          // that pick revealed the round
+  }
+  return changed ? s : undefined;
 }
 
 /** Take back a locked-in pick before everyone has picked. */
@@ -350,9 +369,13 @@ function reveal(s, sim) {
   s.last = { n: ++s.n, shown };
   s.hands.forEach((h) => { while (h.length < HAND) h.push(drawCard()); });
   s.picks = s.order.map(() => null);
+  s.roundAt = Date.now();
   s.turn = 0;
   s.log = s.log.slice(0, 30);
   resolveStorm(s, sim);
+  // the weather radio shows the storm the next round will bring
+  (s.forecast || []).forEach((q) => { s.peek[q] = true; });
+  s.forecast = [];
 }
 
 // ---------------------------------------------------------------- the storm
@@ -404,8 +427,9 @@ export function simulate(s, T, sim = simulator, opts = {}) {
       if (a === i) toNbr += v; else if (b === i) toNbr -= v;
     }
     s.yards.forEach((y, j) => {
-      if (j === i && y.roofTo >= 0) toNbr += r.total.runoff[`R${j}`];
-      if (j !== i && y.roofTo === i) toNbr -= r.total.runoff[`R${j}`];
+      const sent = y.roofTo >= 0 ? r.total.runoff[`R${j}`] + r.total.runoff[`L${j}`] : 0;
+      if (j === i) toNbr += sent;
+      if (j !== i && y.roofTo === i) toNbr -= sent;
     });
     const left = r.final.node[`Y${i}`].volume;
     const soaked = rainFt3 - piped - toNbr - flood - left;
@@ -426,7 +450,8 @@ export function simulate(s, T, sim = simulator, opts = {}) {
     y.dmgStreet = flooded[streetOf(n, i)] ? STREET_DAMAGE : 0;
     y.dmgCreek = r1(creekLoss * CREEK_VIEW);
     y.damage = r1(y.dmgYard + y.dmgStreet + y.dmgCreek);
-    y.creekBill = r1(creekLoss * CREEK_BILL * n * y.peakOut / peakAll);
+    // half the creek repair is split evenly across the block, half by each yard's share of the peak it sent
+    y.creekBill = r1(creekLoss * CREEK_BILL * n * (0.5 / n + 0.5 * y.peakOut / peakAll));
     y.parcel = parcelFee(s.yards[i]);
     y.bill = r1(y.fee + y.creekBill + y.parcel);
   });
@@ -462,7 +487,8 @@ export function resolveStorm(s, sim = simulator, T = s.next) {
   const st = storm(T);
   res.yards.forEach((y, i) => {
     s.value[i] = r1(Math.max(0, s.value[i] - y.damage));
-    s.cash[i] = r1(Math.max(0, s.cash[i] - y.bill) + INCOME);
+    y.aid = y.depth >= DEPTH.house ? AID : 0;      // disaster aid when water reaches the house
+    s.cash[i] = r1(Math.max(0, s.cash[i] - y.bill) + INCOME + y.aid);
   });
   s.creek = Math.max(0, s.creek - res.creekLoss);
   s.storm = { round: s.round, ...res, sewer: s.sewer };
@@ -585,7 +611,7 @@ export function buildInp(s, depthIn) {
     ";;name gage outlet area_ac imperv% width_ft slope% curb",
     ...s.yards.flatMap((y, i) => [
       `R${i} G1 Y${y.roofTo >= 0 ? y.roofTo : i} ${ROOF_AC} 100 60 25 0`,
-      `L${i} G1 Y${i} ${LOT_AC} ${y.imperv} 120 2 0`,
+      `L${i} G1 Y${y.roofTo >= 0 ? y.roofTo : i} ${LOT_AC} ${y.imperv} 120 2 0`,
     ]),
     ...sts.map((st, k) => `U${k} G1 J${st[0]} ${UP_AC} ${UP_IMPERV} 400 2 0`),
   ]);
@@ -615,7 +641,7 @@ export function buildInp(s, depthIn) {
     return `W${a}_${b} Y${a} Y${b} TRANSVERSE ${f2(crest)} 3.0 NO 0 0 YES`;
   }));
   sec("XSECTIONS", [
-    ...s.yards.map((y, i) => `D${i} CIRCULAR ${f3(PIPE_SIZES[y.drain] / 12 / (y.clogged ? 2 : 1))} 0 0 0 1`),
+    ...s.yards.map((y, i) => `D${i} CIRCULAR ${f3(PIPE_SIZES[y.drain] / 12 * (y.clogged ? 0.6 : 1))} 0 0 0 1`),
     ...segs.map((m) => `${m.id} CIRCULAR ${f3(sewerSize(s, m) / 12)} 0 0 0 1`),
     ...ls.map(([a, b]) => `W${a}_${b} RECT_OPEN 6 40 0 0`),
   ]);
@@ -631,7 +657,7 @@ export function buildInp(s, depthIn) {
     `STORM 2:00 0`]);
   sec("REPORT", ["INPUT NO", "CONTROLS NO", "SUBCATCHMENTS ALL", "NODES ALL", "LINKS ALL"]);
   const watch = {
-    subcatch: ["L0", ...s.order.map((_, i) => `R${i}`)],
+    subcatch: [...s.order.map((_, i) => `L${i}`), ...s.order.map((_, i) => `R${i}`)],
     node: [...s.order.map((_, i) => `Y${i}`), ...s.order.map((_, i) => `J${i}`), "C", "O"],
     link: [...s.order.map((_, i) => `D${i}`), ...s.yards.map((y, i) => (y.pumps ? `P${i}` : "")).filter(Boolean),
       ...ls.map(([a, b]) => `W${a}_${b}`), ...segs.map((m) => m.id)],

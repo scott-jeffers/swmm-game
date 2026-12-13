@@ -8,9 +8,9 @@ const RULES = `<h2>⛈️ How to play Storm Neighbors</h2>
 <p class="muted">Everyone owns a yard on the same block. Every storm is routed by the real EPA SWMM 5.2 engine.
 Keep water off your lot — but every drop you send away goes somewhere.</p>
 <ul>
-  <li>You hold <b>4 cards</b>. <b>Everyone picks at the same time</b>: play one (it costs $k from your savings) or swap one and save up. Picks stay face down until the last player picks. Tap a card to see a <b>what-if</b>: SWMM runs a 2-year and a 10-year storm with and without it.</li>
+  <li>You hold <b>4 cards</b>. <b>Everyone picks at the same time</b>: play one (it costs $k from your savings) or swap one and save up. Picks stay face down until the last player picks, and anyone who hasn't picked after ${G.PICK_SECS} seconds saves up automatically. Tap a card to see a <b>what-if</b>: SWMM runs a 2-year and a 10-year storm with and without it.</li>
   <li>When the picks flip, a <b>storm</b> hits. Each round stands for several years, and you get the biggest storm of those years.</li>
-  <li>Your <b>home value</b> drops with the deepest water in your yard ($5k per foot, more if it reaches the house), when your <b>street floods</b> (−$${G.STREET_DAMAGE}k), and by $${G.CREEK_VIEW}k for every point the <b>creek</b> loses. <b>Keep</b> cards are real improvements: they add half their cost to your home value.</li>
+  <li>Your <b>home value</b> drops with the deepest water in your yard ($5k per foot, more if it reaches the house), when your <b>street floods</b> (−$${G.STREET_DAMAGE}k), and by $${G.CREEK_VIEW}k for every point the <b>creek</b> loses. <b>Keep</b> cards are real improvements: they add half their cost to your home value. If water gets into your house, you get $${G.AID}k of <b>disaster aid</b>.</li>
   <li>Your <b>savings</b> grow $${G.INCOME}k a round. Each storm the city bills a <b>parcel fee</b> on your impervious area, like Philadelphia's, with <b>credits</b> for storing or soaking water on your lot. It also charges $1k per ${G.FEE_FT3.toLocaleString()} ft³ you pipe to the street, and splits the <b>creek repair</b> by each yard's share of the peak flow it sent.</li>
   <li><b>Compete</b>: highest net worth (home + savings) wins. <b>Co-op</b>: the block wins if its average net worth ends at $${G.COOP_GOAL}k or more and the creek survives.</li>
 </ul>
@@ -52,6 +52,7 @@ const REPLAY_MS = 9000;
 let replay = null;     // { key, start, done }
 let rerenderNow = null;
 let raf = 0;
+let pickTimer = 0;
 let modelView = localStorage.getItem("sn:model") === "1";
 
 /** Frame at replay fraction t, linearly interpolated. */
@@ -379,7 +380,7 @@ startRoom({
   id: "storm-neighbors",
   title: "Storm Neighbors",
   emoji: "⛈️",
-  version: "0.6",
+  version: "0.7",
   minPlayers: 2,
   maxPlayers: 4,
   rules: RULES,
@@ -548,7 +549,7 @@ startRoom({
             ${wide ? "" : detail}
           </div>
           <div class="sn-side">
-            <div class="statusbar">${status}<span class="sub">${sub}</span></div>
+            <div class="statusbar">${status}<span class="sn-timer"></span><span class="sub">${sub}</span></div>
             ${wide ? detail : ""}${hand}${end}
             <div class="sn-log ${showLog ? "open" : ""}">${s.log.slice(0, showLog ? 24 : 1).map((l) => `<div>${esc(l)}</div>`).join("")}</div>
           </div>
@@ -568,6 +569,24 @@ startRoom({
         paintFrame(el, s, fr[pk], pk / Math.max(1, fr.length - 1));
         const rain = el.querySelector(".sn-rain"); if (rain) rain.style.opacity = 0;
       }
+    }
+
+    // ---------- pick timer: an absent or stalled player saves up, so the round goes on ----------
+    clearTimeout(pickTimer);
+    if (!s.finished && waitingOn.length && s.roundAt) {
+      const humans = ctx.players.filter((p) => !p.bot);
+      const runner = humans.find((p) => p.online);
+      const startAt = s.roundAt + (s.storm && !legacy ? REPLAY_MS : 0);
+      const tickTimer = () => {
+        const now = Date.now(), left = Math.ceil((startAt + G.PICK_SECS * 1000 - now) / 1000);
+        const t = el.querySelector(".sn-timer");
+        if (t) t.textContent = left <= 30 && left > 0 ? ` · ⏰ ${left}s` : "";
+        const late = s.order.filter((uid, i) => !s.picks[i] && humans.some((h) => h.uid === uid)
+          && (left <= 0 || (online[uid] === false && now - startAt > G.AWAY_SECS * 1000)));
+        if (late.length && runner && runner.uid === ctx.uid) { act((st) => G.timeOut(st, late)); return; }
+        pickTimer = setTimeout(tickTimer, 1000);
+      };
+      pickTimer = setTimeout(tickTimer, 1000);
     }
 
     // ---------- events ----------

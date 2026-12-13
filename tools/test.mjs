@@ -96,6 +96,22 @@ assert.ok(r.last.shown.length === 2 && r.picks.every((x) => !x) && r.hands.every
 // keep cards add home value; the parcel fee falls with credits
 const y0 = G.newYard(), y1 = { ...G.newYard(), roofStore: 0.55, imperv: 25, store: 1.6, seep: 1.5 };
 assert.ok(G.parcelFee(y1) < G.parcelFee(y0) * 0.5, "green lot pays well under half the parcel fee");
+// the weather radio shows next round's storm after the reveal
+let f = G.normalize(G.newState(players(2)));
+f.hands[0] = ["forecast", "drain", "drain", "drain"];
+f = G.play(f, "b0", 0, null); f = G.swap(f, "b1", 0);
+assert.ok(f.peek[0] && !f.peek[1] && f.history.length === 1, "radio peek survives the storm");
+// petition the city bills every neighbour $1k
+let c = G.normalize(G.newState(players(3)));
+c.hands[0] = ["city", "drain", "drain", "drain"];
+const c1 = G.play(structuredClone(c), "b0", 0, null);
+const c2 = G.swap(G.swap(c1, "b1", 0), "b2", 0);
+assert.equal(c2.sewer, 1, "sewer upsized");
+// the pick timer saves up for players who ran out of time
+let tm = G.normalize(G.newState(players(2)));
+tm = G.timeOut(tm, ["b1"]);
+assert.ok(tm.picks[1] && tm.picks[1].swap && !tm.picks[0], "timed-out seat saved up");
+assert.equal(G.timeOut(tm, ["b1"]), undefined, "no double time-out");
 // an old v0.1 game state still loads
 const old = { order: ["a", "b"], names: {}, yards: [{ raise: 0 }, {}], value: [30, 30], hands: [["drain"]], next: 2 };
 assert.ok(G.normalize(old).cash.length === 2);

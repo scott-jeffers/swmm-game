@@ -16,7 +16,7 @@ for (const mode of ["compete", "coop"]) for (const lineup of [["easy"], ["medium
     while (!s.finished) {
       const p = s.turn;
       const next = G.botMove(structuredClone(s), s.order[p], lv[p]);
-      if (next.last && next.last.card) plays[next.last.card] = (plays[next.last.card] || 0) + 1;
+      if (next.last && next.last.shown && next.last.n !== (s.last && s.last.n)) next.last.shown.forEach((x) => { if (x.card) plays[x.card] = (plays[x.card] || 0) + 1; });
       s = JSON.parse(JSON.stringify(next));
     }
     const st = G.standings(s);
