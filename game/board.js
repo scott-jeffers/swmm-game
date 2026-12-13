@@ -199,7 +199,7 @@ export function board(o) {
       }
     });
     const up = P(6, st.y + st.h / 2);
-    labels.push(`<text x="${up[0]}" y="${up[1] - 6}" class="sign">⬅ uphill · ${s.uphill ? s.uphill[k] : 50}% paved${modelView ? ` U${k}` : ""}</text>`);
+    if (modelView) labels.push(`<text x="${up[0]}" y="${up[1] - 6}" class="sign">⬅ uphill · ${s.uphill ? s.uphill[k] : 50}% paved U${k}</text>`);
     // green street: street trees in the curb strip, one row per project
     const greens = Math.round((G.scene(s).upImperv - (s.uphill ? s.uphill[k] : G.scene(s).upImperv)) / 15);
     for (let g = 0; g < greens * 4; g++) {
@@ -229,7 +229,7 @@ export function board(o) {
   labels.push(`<g class="chip creek"><rect x="${ct[0] - 26}" y="${ct[1] - 26}" width="52" height="24" rx="4"/>
     <text x="${ct[0]}" y="${ct[1] - 15}">🏞️ creek</text><text x="${ct[0]}" y="${ct[1] - 5}" class="hp">${"♥".repeat(Math.ceil(s.creek / 2)) || "—"}</text></g>`);
   const cb = P(LW + CREEK_W / 2, L.H - 4);
-  labels.push(`<text x="${cb[0] + 6}" y="${cb[1] + 4}" class="creeklbl"></text>`);
+  if (modelView) labels.push(`<text x="${cb[0] + 6}" y="${cb[1] + 4}" class="creeklbl"></text>`);
   const cs = P(LW + CREEK_W / 2, L.H * 0.45);
   labels.push(`<g class="scour" opacity="0"><rect x="${cs[0] - 4}" y="${cs[1] - 12}" width="74" height="16" rx="8"/><text x="${cs[0] + 33}" y="${cs[1] - 1}">⚠️ scouring</text></g>`);
   if (modelView) labels.push(`<text x="${P(LW + CREEK_W / 2, L.H / 2)[0] + 8}" y="${P(LW + CREEK_W / 2, L.H / 2)[1]}" class="mdl">O</text>`);
@@ -290,14 +290,14 @@ export function board(o) {
     const turn = !s.finished && !s.picks[i];          // still picking this round
     const top = P(h.x + h.w / 2, h.y + h.h / 2, 44);
     const K = o.tall ? 1.3 : 1;                         // phones: bigger chips, details live in the house sheet
-    const bd = o.tall ? "" : o.badges(y).filter(Boolean).join("  ");
-    const label = `${s.finished ? "" : turn ? "🤔 " : "✓ "}${nm(i)}`;
-    const wch = K * Math.min(170, Math.max(84, 16 + label.length * 5.8 + 50 + (hit(i) ? 34 : 0), bd ? 16 + bd.length * 5.2 : 0));
+    const bd = modelView && !o.tall ? o.badges(y).filter(Boolean).join("  ") : "";
+    const label = `${s.finished ? "" : turn ? "🤔 " : "✓ "}${nm(i).replace(/^🤖 /, "")}`;
+    const wch = K * Math.min(170, Math.max(60, 16 + label.length * 5.8 + 34 + (modelView && hit(i) ? 34 : 0), bd ? 16 + bd.length * 5.2 : 0));
     const ch = (bd ? 28 : 17) * K, cx0 = top[0] - wch / 2, cy0 = top[1] - ch;
     labels.push(`<g class="chip who ${turn ? "turn" : ""} ${online[uid] === false ? "off" : ""}" data-chip="${i}" style="font-size:${10 * K}px">
       <rect x="${cx0}" y="${cy0}" width="${wch}" height="${ch}" rx="5"/>
       <rect x="${cx0}" y="${cy0 + 3}" width="3.5" height="${ch - 6}" rx="1.5" fill="${COLORS[i]}"/>
-      <text x="${cx0 + 8}" y="${cy0 + 12 * K}" class="nm">${label} <tspan class="val">🏠${Math.round(s.value[i])}</tspan> <tspan class="cash">💵${Math.round(s.cash[i])}</tspan>${hit(i)}</text>
+      <text x="${cx0 + 8}" y="${cy0 + 12 * K}" class="nm">${label} <tspan class="cash">$${Math.round(G.worth(s, i))}k</tspan>${modelView ? hit(i) : ""}</text>
       ${bd ? `<text x="${cx0 + 8}" y="${cy0 + 23.5}" class="bdg">${esc(bd)}</text>` : ""}
       <polygon points="${top[0] - 4},${top[1]} ${top[0] + 4},${top[1]} ${top[0]},${top[1] + 4}" class="tail"/>
     </g>`);
@@ -317,7 +317,7 @@ export function board(o) {
     const lift = Math.round((c - G.LINE_CREST) * 10) / 10;
     prop((g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2, fence(P, g, lift));
     ground.push(`<g data-flow="${a}-${b}" opacity="0"><g class="chevs">${[-18, -4, 10].map((x) => `<polyline points="${x - 7},-11 ${x + 4},0 ${x - 7},11" class="flow"/>`).join("")}</g></g>`);
-    if (lift > 0) { const q = P((g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2, 6 + lift * 12); labels.push(`<text x="${q[0]}" y="${q[1] - 4}" class="berm">⛰️+${lift}′</text>`); }
+    if (lift > 0 && modelView) { const q = P((g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2, 6 + lift * 12); labels.push(`<text x="${q[0]}" y="${q[1] - 4}" class="berm">⛰️+${lift}′</text>`); }
     if (modelView) { const q = P((g.x1 + g.x2) / 2 + (g.dx ? 0 : 30), (g.y1 + g.y2) / 2 + (g.dx ? 40 : 0)); labels.push(`<text x="${q[0]}" y="${q[1]}" class="mdl mid">W${a}_${b} ${c.toFixed(2)}′</text>`); }
   });
   // ---- downspouts aimed next door: an arc through the air

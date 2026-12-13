@@ -293,13 +293,13 @@ button.ghost { box-shadow: none; }
 .sn-lot { cursor: pointer; }
 
 /* thunder and shakes */
-.sn-boardwrap.flash::after { content: ""; position: absolute; inset: 0; background: #fff; pointer-events: none; animation: flash .7s ease-out both; }
+.sn-boardwrap.flash::after { content: ""; position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; animation: flash .7s ease-out both; }
 @keyframes flash { 0%, 30% { opacity: .85; } 15% { opacity: .1; } 100% { opacity: 0; } }
 .sn-boardwrap.shake .sn-board { animation: shake .45s ease-in-out; }
 @keyframes shake { 20% { transform: translate(-4px, 1px); } 40% { transform: translate(4px, -1px); } 60% { transform: translate(-3px, 0); } 80% { transform: translate(2px, 1px); } }
 @media (prefers-reduced-motion: reduce) {
   .drops, .roofrun, .spoutwater, .creekflow, .chevs, .ripple, .pv-ring, .pv-spot, .pv-arc, .scour { animation: none; }
-  .build { animation-duration: .01s; } .sn-boardwrap.flash::after, .sn-boardwrap.shake .sn-board { animation: none; }
+  .build { animation-duration: .01s; } .sn-boardwrap.flash::after { display: none; } .sn-boardwrap.shake .sn-board { animation: none; }
 }
 
 /* what-if: verdict first, numbers folded */
