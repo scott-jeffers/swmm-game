@@ -78,7 +78,29 @@ button.ghost { box-shadow: none; }
 .mine .lotline { stroke-width: 3; stroke-dasharray: none; }
 .dip { fill: #8cc06f; } .dip.planted { fill: #7cb45e; }
 .mulch { fill: #8a6a4a; stroke: #6f5238; stroke-width: .8; }
-.tank { fill: #9fb7c9; fill-opacity: .45; stroke: #4e7391; stroke-width: 1.4; stroke-dasharray: 4 2.5; }
+.tank { fill: #55697a; stroke: #3b4c5a; stroke-width: 1.2; } .tankwater { fill: #5bb7e8; opacity: .9; } .tankrib { stroke: #3b4c5a; stroke-width: .8; }
+.gpost { fill: #fffdf6; stroke: #8b7a5c; stroke-width: .8; } .gtick { stroke: #8b7a5c; stroke-width: .7; }
+.gspill { stroke: #e07b39; stroke-width: 1.2; stroke-dasharray: 2 1.2; } .gfill { fill: #3b8fe0; opacity: .9; }
+.ghw { stroke: #d6336c; stroke-width: 1.8; stroke-linecap: round; }
+.sn-update { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 50; padding: 10px 16px; border-radius: 999px;
+  border: 0; background: #1f4f7a; color: #fff; font: inherit; font-weight: 700; box-shadow: 0 6px 18px #0003; }
+.sn-budget { display: inline-block; width: 58px; height: 8px; border-radius: 4px; background: #e3e0d2; vertical-align: middle; overflow: hidden; margin: 0 4px 0 2px; }
+.sn-budget i { display: block; height: 100%; background: linear-gradient(90deg, #5aa469, #8fcf6a); border-radius: 4px; transition: width .8s ease; }
+.sn-roll { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); width: min(92%, 520px); padding: 14px 16px 16px; border-radius: 18px;
+  background: #fffdf6f2; box-shadow: 0 10px 30px #2a3b2a33; pointer-events: none; text-align: center; z-index: 5;
+  animation: rollbox 2.9s ease both; }
+@keyframes rollbox { 0% { opacity: 0; transform: translate(-50%, -10px) scale(.96); } 8%, 88% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { opacity: 0; } }
+.rl-title { font-weight: 800; font-size: 15px; margin-bottom: 10px; color: #2f4a3a; }
+.rl-strip { position: relative; display: flex; gap: 3px; height: 46px; }
+.rl-seg { overflow: hidden; flex: var(--f); background: var(--c); border-radius: 8px; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; min-width: 0; }
+.rl-seg b { font-size: 16px; white-space: nowrap; } .rl-unit { font-weight: 500; color: #6b7d70; font-size: 12px; } .rl-seg i { font-style: normal; font-size: 10px; opacity: .9; }
+.rl-seg[data-hit] { animation: rlhit .5s ease both; animation-delay: inherit; }
+@keyframes rlhit { to { transform: translateY(-4px) scale(1.08); box-shadow: 0 0 0 3px #ffd34d; } }
+.rl-drop { position: absolute; top: -18px; left: 0; font-size: 20px; transform: translateX(-50%); animation: rldrop 2.1s cubic-bezier(.2, .7, .3, 1) both; }
+@keyframes rldrop { 0% { left: 2%; } 18% { left: 96%; } 36% { left: 8%; } 54% { left: 80%; } 70% { left: calc(var(--end) - 14%); } 84% { left: calc(var(--end) + 6%); } 100% { left: var(--end); } }
+.rl-result { margin-top: 10px; font-weight: 800; font-size: 17px; color: #1f4f7a; opacity: 0; animation: rlres .4s ease both; }
+@keyframes rlres { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .rl-drop { animation: none; left: var(--end); } .sn-roll { display: none; } }
 .soil { fill: #c9a878; opacity: .85; } .tread { stroke: #a88a5e; stroke-width: 1.2; stroke-dasharray: 2 2; }
 .paverbed rect { fill: #d9a77c; } .paverbed line { stroke: #f4e3cf; stroke-width: .7; }
 .wellhole { fill: #6b6157; } .stone { fill: #c4bbad; stroke: #8f8676; stroke-width: .5; }

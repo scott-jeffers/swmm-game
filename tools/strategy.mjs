@@ -29,7 +29,7 @@ export function run(n, games, lineup, opts = {}) {
   let creek = 0;
   for (let g = 0; g < games; g++) {
     const players = Array.from({ length: n }, (_, i) => ({ uid: "b" + i, name: "B" + i }));
-    let s = G.newState(players, { mode: opts.mode || "compete", rounds: 8, years: opts.years || 5 });
+    let s = G.newState(players, { mode: opts.mode || "compete", rounds: 8, years: opts.years || +(process.env.YEARS || 5) });
     const lv = players.map((_, i) => lineup[(i + g) % lineup.length]);
     while (!s.finished) { const p = s.turn; s = JSON.parse(JSON.stringify(STRATS[lv[p]](structuredClone(s), p))); }
     const st = G.standings(s);

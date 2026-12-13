@@ -37,8 +37,10 @@ export const DEPTH = { soggy: 0.35, flooded: 0.75, house: 1.2, max: 1.8 };
 export const STREET_FLOOD = 0.1;                   // ft of water over the inlet rim that counts as a flooded street
 export const CREEK = { start: 10, maxLoss: 5 };   // creek health points; most it can lose in one storm
 /** Erosive flow at the outfall (cfs) — just above what a fresh block sends in a 10-year storm. Loses a point per step above it. */
-export const creekErode = (n) => ({ 2: 7.5, 3: 7.8, 4: 15 }[n] || 15);
-export const creekStep = (n) => creekErode(n) / 15;
+// The creek starts to scour at about a fresh block's 5-year peak (real channels erode from "bankfull", a 1–2 year flow,
+// up; we start a little higher so a game isn't lost to ordinary rain), and loses about 2 hearts in a fresh 10-year storm.
+export const creekErode = (n) => ({ 2: 5.7, 3: 5.85, 4: 11.3 }[n] || 11.3);
+export const creekStep = (n) => ({ 2: 0.67, 3: 0.78, 4: 1.5 }[n] || 1.5);
 /**
  * Parcel stormwater fee, charged every round like Philadelphia's: by the lot's impervious area, less credits for
  * managing runoff on the lot. Roof storage (barrels, green roof) credits the roof; yard storage and soakage credit the lot.
@@ -73,7 +75,7 @@ export const WET = [
 export function wetPoints(depth) {
   return Math.max(0, Math.round(depth * 12));
 }
-export const CREEK_GOAL = 7;                     // co-op: the block wins if the creek ends with at least this many hearts
+export const CREEK_GOAL = 6;                     // co-op: the block wins if the creek ends with at least this many hearts
 
 // ---------------------------------------------------------------- scenarios (lobby option)
 // imperv: each lot's paved share at the start; upAc/upImperv: the uphill neighbourhood draining into each street;
@@ -155,6 +157,9 @@ export function stormOdds(years) {
     return { T: s.T, p: atLeast(s.T) - (next ? atLeast(next.T) : 0) };
   });
 }
+/** Years the storm for a round stands for: each round is `s.years`, and the last round is the biggest storm of a decade. */
+export const FINALE_YEARS = 10;
+export const stormWindow = (s, round) => (round >= s.rounds ? Math.max(FINALE_YEARS, s.years) : s.years);
 export function rollStorm(years, rng = Math.random) {
   let r = rng();
   for (const o of stormOdds(years)) { if ((r -= o.p) < 0) return o.T; }
@@ -180,7 +185,7 @@ export const CARDS = {
   pavers:   { emoji: "🧱", name: "Permeable pavers", kind: "self", how: "keep", cost: 3, w: 3,
     text: "Swap the driveway: lot impervious −15%.",
     learn: "Impervious area drives runoff. Rain on pavement runs off almost all of it; rain on lawn mostly soaks in until the soil fills up." },
-  barrels:  { emoji: "🛢️", name: "Rain barrels", kind: "self", how: "keep", cost: 1, w: 3,
+  barrels:  { emoji: "🛢️", name: "Rain barrels", kind: "self", how: "keep", cost: 1, w: 2,
     text: "Your roof holds +0.5″ before it runs off.",
     learn: "Depression storage: the first part of every storm fills barrels and puddles before anything runs off. Great for small storms, gone in big ones." },
   cistern:  { emoji: "🏺", name: "Underground cistern", kind: "self", how: "keep", cost: 4, w: 2,
@@ -218,12 +223,18 @@ export const CARDS = {
     learn: "Clogging: a pipe's capacity drops fast with its diameter (roughly D^2.67 by Manning). Half the size carries about a sixth of the flow." },
 };
 
-function drawCard(rng = Math.random) {
+function drawCard(rng = Math.random, hand = []) {
   const ids = Object.keys(CARDS);
-  let r = rng() * ids.reduce((a, id) => a + CARDS[id].w, 0);
-  for (const id of ids) { if ((r -= CARDS[id].w) < 0) return id; }
-  return ids[0];
+  const one = () => {
+    let r = rng() * ids.reduce((a, id) => a + CARDS[id].w, 0);
+    for (const id of ids) { if ((r -= CARDS[id].w) < 0) return id; }
+    return ids[0];
+  };
+  // never more than two of the same card in a hand
+  for (let k = 0; k < 8; k++) { const c = one(); if (hand.filter((x) => x === c).length < 2) return c; }
+  return ids.find((c) => hand.filter((x) => x === c).length < 2) || ids[0];
 }
+const dealHand = (rng) => { const h = []; while (h.length < HAND) h.push(drawCard(rng, h)); return h; };
 
 // ---------------------------------------------------------------- state
 export function newYard(imperv = 45) {
@@ -238,7 +249,7 @@ export function newState(players, options = {}, rng = Math.random) {
   const ps = players.slice(0, 4);
   const order = ps.map((p) => p.uid);
   const n = order.length;
-  const years = +options.years || 5;
+  const years = +options.years || 1;
   const sc = SCENES[options.scene] ? options.scene : "suburb";
   const rounds = +options.rounds || 8;
   return {
@@ -261,10 +272,10 @@ export function newState(players, options = {}, rng = Math.random) {
     wet: order.map(() => 0),             // wet points so far (compete score, lower is better)
     dsum: order.map(() => 0),            // sum of peak depths, the tiebreak
     creek: CREEK.start,
-    hands: order.map(() => Array.from({ length: HAND }, () => drawCard(rng))),
+    hands: order.map(() => dealHand(rng)),
     picks: order.map(() => null),
     roundAt: Date.now(),
-    next: rounds === 1 ? Math.max(10, rollStorm(years, rng)) : rollStorm(years, rng),
+    next: rollStorm(rounds === 1 ? Math.max(FINALE_YEARS, years) : years, rng),
     peek: order.map(() => false),
     history: [],
     last: null,          // last card played {n, p, card, target}
@@ -453,7 +464,7 @@ function reveal(s, sim) {
     s.log.unshift(`${c.emoji} ${pName(s, p)} played ${c.name}${t != null ? ` on ${pName(s, t)}` : ""}${cost ? ` (−$${cost}k)` : ""}`);
   });
   s.last = { n: ++s.n, shown };
-  s.hands.forEach((h) => { while (h.length < HAND) h.push(drawCard()); });
+  s.hands.forEach((h) => { while (h.length < HAND) h.push(drawCard(Math.random, h)); });
   s.picks = s.order.map(() => null);
   s.roundAt = Date.now();
   s.turn = 0;
@@ -606,8 +617,7 @@ export function resolveStorm(s, sim = simulator, T = s.next) {
   s.round++;
   if (s.round > s.rounds) s.finished = true;
   else {
-    s.next = rollStorm(s.years);
-    if (s.round === s.rounds) s.next = Math.max(10, s.next);    // the finale: the last storm is a 10-year storm or bigger
+    s.next = rollStorm(stormWindow(s, s.round));              // the finale rolls the biggest storm of the next ten years
     s.event = s.round === s.rounds ? "none" : rollEvent();
   }
   return s;
@@ -615,8 +625,9 @@ export function resolveStorm(s, sim = simulator, T = s.next) {
 
 /** Standings: [{p, wet, dsum}] driest first (compete), plus whether the block won (co-op: the creek). */
 export function standings(s) {
-  const rank = s.order.map((_, p) => ({ p, wet: s.wet[p], dsum: s.dsum[p] }))
-    .sort((a, b) => a.wet - b.wet || a.dsum - b.dsum);
+  // fewest inches of water wins; a tie goes to whoever spent less of their budget
+  const rank = s.order.map((_, p) => ({ p, wet: s.wet[p], dsum: s.dsum[p], cash: s.cash[p] }))
+    .sort((a, b) => a.wet - b.wet || b.cash - a.cash || a.dsum - b.dsum);
   return { rank, goal: CREEK_GOAL, blockWins: s.creek >= CREEK_GOAL };
 }
 
