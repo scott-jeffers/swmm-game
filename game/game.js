@@ -204,6 +204,7 @@ function tick(el, s) {
   if (u > 0 && !replay.rained) { replay.rained = true; if (rerenderNow) { rerenderNow(); return; } }   // the roll is over: show the storm's name
   const f = frameAt(s.storm, t);
   paintFrame(el, s, f, t);
+  liveTray(el, s, f);
   juice(el, s, f, t);
   if (u < 1) raf = requestAnimationFrame(() => tick(el, s));
   else { replay.done = true; if (rerenderNow) rerenderNow(); }
@@ -273,13 +274,13 @@ function verdict(s, me, card, pvs) {
   const dMe = a.yards[me].depth - b.yards[me].depth;
   const dNb = nbrs.reduce((t, i) => t + a.yards[i].depth - b.yards[i].depth, 0);
   const dCk = a.creekPeak - b.creekPeak;
-  const ft = (v) => v.toFixed(2);
+  const inch = (v) => `${Math.round(v * 12)}″`;
   const out = [];
-  out.push(Math.abs(dMe) < 0.02 ? "Your yard: about the same" : `Your yard: ${ft(b.yards[me].depth)} → ${ft(a.yards[me].depth)} ft`);
-  if (nbrs.length && Math.abs(dNb) >= 0.02) out.push(dNb > 0 ? `neighbours' yards deeper (+${ft(dNb)} ft)` : `neighbours' yards drier (${ft(dNb)} ft)`);
-  if (Math.abs(dCk) >= 0.1) out.push(dCk > 0 ? `creek peak +${dCk.toFixed(1)} cfs` : `creek peak ${dCk.toFixed(1)} cfs`);
+  out.push(Math.abs(dMe) < 0.02 ? "Your yard: about the same" : `Your yard: ${inch(b.yards[me].depth)} → ${inch(a.yards[me].depth)} deep`);
+  if (nbrs.length && Math.abs(dNb) >= 0.02) out.push(dNb > 0 ? `neighbours +${inch(dNb)}` : `neighbours −${inch(-dNb)}`);
+  if (Math.abs(dCk) >= 0.1) out.push(dCk > 0 ? "creek peak up" : "creek peak down");
   const good = (s.mode === "coop" ? dCk <= 0.05 && dCk + dMe < 0 : dMe < -0.01), bad = s.mode === "coop" ? dCk > 0.1 : dMe > 0.01;
-  return `<div class="pv-verdict ${good ? "good" : bad ? "bad" : "mixed"}">${out.join(" · ")}<span class="small muted"> in a 10-yr storm</span></div>`;
+  return `<div class="pv-verdict ${good ? "good" : bad ? "bad" : "mixed"}">${out.join(" · ")}<span class="vk"> in a 10-yr storm</span></div>`;
 }
 function previewHtml(s, me, pvs, card) {
   if (!pvs) return "";
@@ -550,6 +551,44 @@ function creekHelp(s) {
     <p>The creek has <b>♥ ${s.creek} of ${G.CREEK.start}</b>.${s.mode === "coop" ? ` In co-op the block wins if it ends with ${G.CREEK_GOAL} ♥ or more.` : ""}</p>`, "Back to the block");
 }
 
+
+// ---------------------------------------------------------------- v1.3 layout helpers
+const SHADES = ["#9fd3f0", "#79bde8", "#4f9fd9", "#2f7dc2", "#245fa3", "#1d4580", "#172f5c"];
+const shadeIdx = (T) => Math.max(0, Math.min(6, G.STORMS.findIndex((x) => x.T === T)));
+const HOW = { keep: "Keeps water", send: "Sends water on", other: "Peeks ahead", foe: "Sneaky" };
+const VERB = { forecast: "Use the", leaves: "Rake a", city: "Send the", regrade: "Do the" };
+/** A row of creek hearts: full, cracking this storm, and already gone. */
+function heartsHtml(have, losing = 0) {
+  return Array.from({ length: G.CREEK.start }, (_, k) =>
+    `<i class="hrt ${k < have - losing ? "" : k < have ? "lost" : "gone"}" aria-hidden="true">♥</i>`).join("")
+    + `<span class="sr">${have} of ${G.CREEK.start} hearts</span>`;
+}
+/** While it rains: the buckets fill with each yard's deepest water so far, and the creek bar follows the creek. */
+function liveTray(el, s, f) {
+  const n = s.order.length, fi = G.frameIndex(n);
+  replay.mx = replay.mx || s.order.map(() => 0);
+  s.order.forEach((_, i) => {
+    replay.mx[i] = Math.max(replay.mx[i], f[fi.yard + i]);
+    const b = el.querySelector(`[data-bucket="${i}"]`);
+    if (!b) return;
+    const add = G.wetPoints(replay.mx[i]), tot = +b.dataset.base + add;
+    b.querySelector(".bk-in i").style.height = `${Math.min(100, tot / +b.dataset.top * 100).toFixed(0)}%`;
+    b.querySelector(".bk-n").textContent = `${tot}″`;
+    b.querySelector(".bk-plus").textContent = add ? `+${add}″` : "";
+  });
+  const bar = el.querySelector("[data-cfmax]");
+  if (bar) {
+    const cq = f[fi.creek], e = G.creekErode(n), max = +bar.dataset.cfmax;
+    replay.cq = Math.max(replay.cq || 0, cq);
+    const i = bar.querySelector("[data-cf]");
+    i.style.width = `${Math.min(100, cq / max * 100).toFixed(1)}%`;
+    i.classList.toggle("over", cq > e);
+    const h = el.querySelector("[data-cfh]");
+    const loss = replay.cq > e ? Math.min(G.CREEK.maxLoss, Math.ceil((replay.cq - e) / G.creekStep(n))) : 0;
+    if (h && h.dataset.loss !== String(loss)) { h.dataset.loss = loss; h.innerHTML = heartsHtml(+h.dataset.cfh, Math.min(loss, +h.dataset.cfh)); }
+  }
+}
+
 // ---------------------------------------------------------------- UI state
 let sel = -1;            // selected card slot
 let busy = false;
@@ -585,7 +624,7 @@ startRoom({
   id: "storm-neighbors",
   title: "Storm Neighbors",
   emoji: "⛈️",
-  version: "1.2",
+  version: "1.3",
   minPlayers: 2,
   maxPlayers: 4,
   rules: RULES,
@@ -628,7 +667,7 @@ startRoom({
       if (!replay || replay.key !== key) {
         const built = (s.last && s.last.shown || []).filter((x) => !x.swap).length;
         const build = same && built ? Math.min(5200, 1200 + built * 1000) : 0, pre = same ? build + ROLL_MS : 0;
-        replay = { key, pre, build, start: same ? performance.now() : performance.now() - REPLAY_MS - pre, done: !same };
+        replay = { key, pre, build, start: same ? performance.now() : performance.now() - REPLAY_MS - pre, done: !same, sheet: same };
         if (same) { sfx.roll(); buzz([20, 40, 20]); }
       }
     } else replay = null;
@@ -638,7 +677,6 @@ startRoom({
         s.last.shown.filter((x) => x.p !== me && x.target === me && G.CARDS[x.card]?.kind === "foe" && !x.fizzle)
           .forEach((x, k) => setTimeout(() => { toast(`${G.CARDS[x.card].emoji} ${nm(x.p)} ${x.card === "leaves" ? "raked leaves onto your pipe" : "aimed their downspouts at you"}!`, "pink"); sfx.zero(); }, 400 + k * 900));
       } else if (s.picks.filter(Boolean).length > prev.picks.filter(Boolean).length) sfx.card();
-      if (me >= 0 && prev.cash && s.cash[me] < prev.cash[me] - 0.01) toast(`💵 −${money(prev.cash[me] - s.cash[me])} from your budget`);
       if (myTurn && s.last?.n !== prev.last?.n) setTimeout(() => sfx.turn(), replay && !replay.done ? REPLAY_MS : 200);
       if (s.finished && !prev.finished) setTimeout(() => {
         const st = G.standings(s);
@@ -670,7 +708,7 @@ startRoom({
       const t = needsTarget ? selTargets[0] : null;
       const after = G.applyCard(structuredClone(s), me, selCard, t);
       preview = { card: selCard, p: me, target: t, targets: needsTarget ? selTargets : null,
-        text: needsTarget ? "tap a glowing yard" : changes(s, after, me) || G.CARDS[selCard].name };
+        text: needsTarget ? "tap a glowing yard" : (tall ? (changes(s, after, me) || "").split(" · ")[0] : changes(s, after, me)) || G.CARDS[selCard].name };
       if (!needsTarget) shownState = { ...after, picks: s.picks, cash: s.cash };
     }
     const building = replaying && s.last && s.last.n && performance.now() - replay.start < replay.pre;
@@ -679,148 +717,168 @@ startRoom({
       ghost: !replaying && s.storm && s.storm.ghost && !preview ? s.storm.ghost : null,
       targetable: (i) => canAct && needsTarget && affordable && selTargets.includes(i) });
 
-    // ---------- storm banner ----------
+    // ---------- sky: the round, and the storm odds (or the storm itself while it rains) ----------
     const odds = G.stormOdds(G.stormWindow(s, s.round));
-    const wideHud = window.matchMedia("(min-width: 700px)").matches;
     const nextKnown = playing && s.peek[me] && !s.finished;
-    const big = odds.filter((o) => o.T >= 25).reduce((a, o) => a + o.p, 0);
     const finale = !s.finished && s.round === s.rounds;
-    const stormLine = s.finished ? "Game over" : nextKnown || s.teach
-      ? `${s.teach ? "🧑‍🏫" : "📻"} Next: <b>${G.storm(s.next).name}</b>`
-      : finale ? `🎬 Finale: <b>10-yr+</b>`
-      : wideHud ? `<b>${Math.round(big * 100)}%</b> chance of a 25-yr+ storm` : `⛈️ <b>${Math.round(big * 100)}%</b>`;
     const ev = G.EVENTS[s.event] || G.EVENTS.none;
+    const since = replay ? performance.now() - replay.start : 0;
+    const rolling = replaying && since < replay.pre;
+    const raining = replaying && !rolling;
+    const shownRound = replaying && s.storm ? s.storm.round : Math.min(s.round, s.rounds);
+    const pips = Array.from({ length: s.rounds }, (_, k) => {
+      const r = k + 1, cls = s.finished || r < shownRound ? "done" : r === shownRound ? "now" : "";
+      return `<i class="${cls}${r === s.rounds ? " last" : ""}"></i>`;
+    }).join("");
+    const known = !s.finished && (nextKnown || s.teach) ? s.next : null;
+    const fcLabel = known ? `${s.teach ? "Teacher picked" : "Radio says"}: ${G.storm(known).name}`
+      : finale ? `Finale: worst storm of ${G.stormWindow(s, s.round)} years` : s.years > 1 ? `Next storm: worst of ${s.years} years` : "Next storm";
+    const fc = odds.filter((o) => o.p > 0.004);
+    const forecast = s.finished ? "" : `<button class="sky-odds" id="odds" aria-label="Next storm odds">
+      <span class="so-h"><b>${fcLabel}</b>${s.event !== "none" ? `<span class="so-ev">${ev.emoji} ${esc(ev.name)}</span>` : `<span class="so-k">years between storms this big</span>`}</span>
+      <span class="so-strip">${fc.map((o) => `<span class="so-t ${shadeIdx(o.T) < 2 ? "lt" : ""} ${known === o.T ? "hit" : known ? "off" : ""}" style="--g:${(o.p * 100).toFixed(1)};--c:${SHADES[shadeIdx(o.T)]}"><b>${o.T}</b>${o.p >= 0.09 ? `<i>${Math.round(o.p * 100)}%</i>` : ""}</span>`).join("")}</span></button>`;
+    const stNow = s.storm && G.storm(s.storm.T);
+    const sky = `<header class="sn-sky">
+      <div class="sky-row"><span class="sky-round">${s.finished && !replaying ? "Game over" : `Round ${shownRound} of ${s.rounds}`}</span><span class="sky-pips" aria-hidden="true">${pips}</span>
+        <span class="sky-btns">${s.storm && !legacy && !replaying ? `<button class="sky-btn" id="report" aria-label="Last storm's report">📊</button>` : ""}<button class="sky-btn ${modelView ? "on" : ""}" id="model" aria-label="Model view">🔬</button>${modelView ? `<button class="sky-btn" id="inp" aria-label="Download the SWMM .inp">⬇</button>` : ""}</span></div>
+      ${raining && stNow ? `<div class="sky-storm"><div><b>${esc(stNow.name)}</b><span>${stNow.depth}″ of rain</span></div>${spark(s, me)}<span class="sn-clock"></span></div>` : forecast}</header>`;
 
-    // ---------- storm bar (the board stays the hero; the charts live in the Storm report sheet) ----------
-    const wide = window.matchMedia("(min-width: 900px) and (min-aspect-ratio: 1/1)").matches;
-    let stormBar = "", overlay = "";
-    if (s.storm && !legacy) {
+    // ---------- the storm roll: a die weighted by the odds, over the board ----------
+    let overlay = "";
+    if (rolling && s.storm) {
       const st = G.storm(s.storm.T);
-      stormBar = `<button class="hud-storm" id="report" aria-label="Open the storm report">
-          <span class="hud-name">${replaying && performance.now() - replay.start < replay.pre ? "🎲 <b>Rolling…</b>" : `⛈️ <b>${esc(st.name)}</b> <span class="muted">${st.depth}″</span>`}</span>
-          ${spark(s, me)}<span class="sn-clock"></span>${replaying ? "" : `<span class="hud-more">Report</span>`}</button>`;
-      if (replaying) {
-        overlay += `<button class="sn-skip" id="skip">⏭ Skip</button>`;
-        // the storm roll: a die weighted by the odds, 2-year most likely, 100-year least
-        const since = performance.now() - replay.start;
-        if (since < replay.pre) {
-          const win = G.stormWindow(s, s.storm.round), odds = G.stormOdds(win).filter((o) => o.p > 0.004), fl = odds.map((o) => Math.max(o.p, 0.09)), tot = fl.reduce((a, b) => a + b, 0);
-          const hit = odds.findIndex((o) => o.T === s.storm.T), before = fl.slice(0, Math.max(0, hit)).reduce((a, b) => a + b, 0);
-          const end = hit < 0 ? 50 : ((before + fl[hit] / 2) / tot) * 100, d = Math.round(replay.build - since);
-          const shade = (T) => ["#9fd3f0", "#79bde8", "#4f9fd9", "#2f7dc2", "#245fa3", "#1d4580", "#172f5c"][Math.min(6, G.STORMS.findIndex((x) => x.T === T))];
-          overlay += `<div class="sn-roll" style="animation-delay:${d}ms" aria-live="polite">
-            <div class="rl-title">${win > s.years ? `🎲 The big one: the worst storm of the next ${win} years` : win > 1 ? `🎲 The worst storm of the next ${win} years` : "🎲 Rolling this year's biggest storm"} <span class="rl-unit">(years)</span></div>
-            <div class="rl-strip">${odds.map((o, k) => `<span class="rl-seg" style="--f:${fl[k]};--c:${shade(o.T)};${k === hit ? `animation-delay:${d + 2100}ms` : ""}" ${k === hit ? "data-hit" : ""}><b>${o.T}</b><i>${Math.round(o.p * 100)}%</i></span>`).join("")}
-              <span class="rl-drop" style="--end:${end.toFixed(1)}%;animation-delay:${d}ms">💧</span></div>
-            <div class="rl-result" style="animation-delay:${d + 2150}ms">${esc(st.name)}: ${st.depth}″ of rain</div></div>`;
-        }
-      } else if (!selCard || wide) {
-        const l = lessonLines(s, me)[0];
-        if (l && wide) overlay += `<button class="sn-caption" id="report2"><span>${l}</span><b>Storm report</b></button>`;
-      }
+      const win = G.stormWindow(s, s.storm.round), ro = G.stormOdds(win).filter((o) => o.p > 0.004), fl = ro.map((o) => Math.max(o.p, 0.09)), tot = fl.reduce((a, b) => a + b, 0);
+      const hit = ro.findIndex((o) => o.T === s.storm.T), before = fl.slice(0, Math.max(0, hit)).reduce((a, b) => a + b, 0);
+      const end = hit < 0 ? 50 : ((before + fl[hit] / 2) / tot) * 100, d = Math.round(replay.build - since);
+      overlay = `<div class="sn-roll" style="animation-delay:${d}ms" aria-live="polite">
+        <div class="rl-title">${win > s.years ? `🎲 The big one: the worst storm of the next ${win} years` : win > 1 ? `🎲 The worst storm of the next ${win} years` : "🎲 Rolling this year's biggest storm"} <span class="rl-unit">(years)</span></div>
+        <div class="rl-strip">${ro.map((o, k) => `<span class="rl-seg" style="--f:${fl[k]};--c:${SHADES[shadeIdx(o.T)]};${k === hit ? `animation-delay:${d + 2100}ms` : ""}" ${k === hit ? "data-hit" : ""}><b>${o.T}</b><i>${Math.round(o.p * 100)}%</i></span>`).join("")}
+          <span class="rl-drop" style="--end:${end.toFixed(1)}%;animation-delay:${d}ms">💧</span></div>
+        <div class="rl-result" style="animation-delay:${d + 2150}ms">${esc(st.name)}: ${st.depth}″ of rain</div></div>`;
+    }
+
+    // ---------- standings: buckets that fill with each yard's water (compete), or the creek's hearts (co-op) ----------
+    const rankNow = G.standings(sv).rank;
+    let standings;
+    if (s.mode === "coop") {
+      standings = `<div class="sn-standings coop"><div class="sd-h"><b>Keep the creek at ${G.CREEK_GOAL} ♥ or more</b><button class="sd-k" id="creek">how it works</button></div>
+        <div class="sd-hearts">${heartsHtml(sv.creek)}</div></div>`;
+    } else {
+      const top = Math.max(12, ...sv.wet) * 1.3, lead = sv.wet.some((w) => w > 0) ? rankNow[0].p : -1;
+      standings = `<div class="sn-standings"><div class="sd-h"><b>Least water wins</b><span class="sd-k">${raining ? "filling now" : lead >= 0 ? "☀️ driest so far" : "inches of standing water"}</span></div>
+        <div class="sd-row">${rankNow.map((r) => `<div class="bucket ${r.p === me ? "me" : ""}" style="--pc:${COLORS[r.p]}" data-bucket="${r.p}" data-base="${sv.wet[r.p]}" data-top="${top.toFixed(1)}">
+          <span class="bk-pail"><span class="bk-in"><i style="height:${(sv.wet[r.p] / top * 100).toFixed(0)}%"></i></span>${r.p === lead && !raining ? `<span class="bk-sun" aria-label="driest">☀️</span>` : ""}<span class="bk-plus"></span></span>
+          <b class="bk-n">${sv.wet[r.p]}″</b><span class="bk-who">${nm(r.p)}</span></div>`).join("")}</div></div>`;
     }
 
     // ---------- status ----------
-    const stNow = G.standings(sv), place = playing ? stNow.rank.findIndex((r) => r.p === me) + 1 : 0;
-    const ord = (k) => ["1st", "2nd", "3rd", "4th"][k - 1];
-    let status, sub = `Round ${Math.min(s.round, s.rounds)}/${s.rounds}`;
-    if (s.mode === "coop") sub += ` · 🏞️ creek ♥ ${sv.creek}/${G.CREEK.start}, need ${G.CREEK_GOAL}`;
-    else if (playing) {
-      const w = sv.wet[me], tied = stNow.rank.filter((r) => r.wet === w).length;
-      const firstTie = stNow.rank.findIndex((r) => r.wet === w) + 1;
-      sub += ` · 📏 ${w}″, ${tied > 1 ? `tied ${ord(firstTie)}` : ord(place)}`;
-    }
-    if (playing) { const tot = G.budgetFor(s.rounds), pct = Math.max(0, Math.min(100, (s.cash[me] / tot) * 100));
-      sub += ` · <span class="sn-budget" title="Budget left"><i style="width:${pct.toFixed(0)}%"></i></span>${money(s.cash[me])}`; }
+    let status;
     if (s.finished && !replaying) {
       const st = G.standings(s);
       status = s.mode === "coop"
-        ? (st.blockWins ? `🏞️ The creek made it with ♥ ${s.creek}/${G.CREEK.start}!` : `🌊 The creek is down to ♥ ${s.creek}. The block needed ${G.CREEK_GOAL}.`)
-        : `🏆 ${nm(st.rank[0].p)} stayed driest: ${st.rank[0].wet} in of water`;
-    } else if (replaying) status = "⛈️ Storm!";
-    else if (myTurn) status = selCard ? (needsTarget ? "Tap a glowing yard" : "Play it?") : s.mode === "coop" ? "Pick a card to protect the creek" : "Pick a card to keep your yard dry";
+        ? (st.blockWins ? `🏞️ The creek made it with ♥ ${s.creek}!` : `🌊 The creek is down to ♥ ${s.creek}. The block needed ${G.CREEK_GOAL}.`)
+        : `🏆 ${nm(st.rank[0].p)} stayed driest: ${st.rank[0].wet}″ of water`;
+    } else if (myTurn) status = s.mode === "coop" ? "Tap a card to see how it helps the creek" : "Tap a card to try it on your yard";
     else if (myPick) status = `✓ Waiting for ${waitingOn.map(nm).join(", ")}`;
     else status = `Waiting for ${waitingOn.map(nm).join(", ")}…`;
 
-    // ---------- hand ----------
-    let hand = "", detail = "";
-    if (playing && !s.finished) {
-      hand = `<div class="sn-hand">${s.hands[me].map((cid, k) => {
-        const c = G.CARDS[cid], ok = G.targets(s, me, cid).length > 0 && G.canAfford(s, me, cid);
-        return `<button class="sn-card k-${c.kind} h-${c.how} ${sel === k ? "sel" : ""} ${ok ? "" : "dead"}" data-slot="${k}" ${canAct ? "" : "disabled"}>
-          <span class="cost">${G.cardCost(s, cid) ? "$" + G.cardCost(s, cid) + "k" : "free"}${G.cardCost(s, cid) < c.cost ? " 🎁" : ""}</span>
-          <span class="e">${c.emoji}</span><span class="t">${esc(c.name)}</span>
-
-        </button>`;
+    // ---------- the soil tray: budget, hand and the button (or the creek while it rains) ----------
+    let tray = "";
+    if (rolling) {
+      const shown = (s.last && s.last.shown) || [];
+      tray = `<div class="sd-h"><b>This round</b></div>
+        <div class="sn-reveal-cards" style="--n:${n}">${s.order.map((_, i) => {
+          const x = shown.find((y) => y.p === i), c = x && !x.swap && G.CARDS[x.card];
+          const tg = c && x.target != null && x.target >= 0 && x.target !== i ? ` → ${nm(x.target)}` : "";
+          return c ? `<div class="rv ${x.fizzle ? "fz" : ""}" style="--pc:${COLORS[i]}"><span class="rv-who">${nm(i)}</span><span class="e">${c.emoji}</span><span class="t">${esc(c.name)}${tg}</span></div>`
+            : `<div class="rv sw" style="--pc:${COLORS[i]}"><span class="rv-who">${nm(i)}</span><span class="t">swapped</span></div>`;
+        }).join("")}</div>
+        <p class="cf-note">Each build grows in on its yard, then the storm is rolled.</p>
+        <button class="sn-skipbtn" id="skip">Skip to the end</button>`;
+    } else if (raining) {
+      const e = G.creekErode(n), cmax = Math.max(e * 1.6, (s.storm.creekPeak || 0) * 1.08);
+      tray = `<div class="sn-creek"><div class="sd-h"><b>Creek flow</b><span class="sd-k">past the line, the banks wash out</span></div>
+        <div class="cf-bar" data-cfmax="${cmax.toFixed(2)}"><i data-cf style="width:0%"></i><b style="left:${(e / cmax * 100).toFixed(1)}%"></b></div>
+        <div class="cf-hearts" data-cfh="${sv.creek}">${heartsHtml(sv.creek)}</div>
+        <p class="cf-note">Every yard's piped water ends up here. Water kept on a lot keeps the creek below the line.</p></div>
+        <button class="sn-skipbtn" id="skip">Skip to the end</button>`;
+    } else if (playing && !s.finished) {
+      const tot = G.budgetFor(s.rounds), cash = s.cash[me], spend = selCard && affordable && canAct ? G.cardCost(s, selCard) : 0;
+      const budget = `<div class="sn-budget"><div class="sd-h"><b>Budget</b><span class="bg-n">${money(cash)} left${spend ? ` <span>→ ${money(cash - spend)}</span>` : ""}</span></div>
+        <div class="bg-coins" aria-hidden="true">${Array.from({ length: Math.round(tot) }, (_, k) => `<i class="${k + 0.5 < cash - spend ? "on" : k + 0.5 < cash ? "spend" : ""}"></i>`).join("")}</div></div>`;
+      const cnt = s.hands[me].length + (myPick ? 1 : 0);
+      const hand = `<div class="sn-hand">${s.hands[me].map((cid, k) => {
+        const c = G.CARDS[cid], ok = G.targets(s, me, cid).length > 0 && G.canAfford(s, me, cid), cost = G.cardCost(s, cid);
+        return `<button class="sn-card h-${c.how} k-${c.kind} ${sel === k ? "sel" : sel >= 0 ? "dim" : ""} ${ok ? "" : "dead"}" data-slot="${k}" ${canAct ? "" : "disabled"} style="--r:${((k - (cnt - 1) / 2) * 3).toFixed(1)}">
+          <span class="cost ${cost ? "" : "free"}">${cost ? "$" + cost + "k" : "free"}${cost < c.cost ? " 🎁" : ""}</span>
+          <span class="e">${c.emoji}</span><span class="t">${esc(c.name)}</span><span class="how">${HOW[c.kind === "foe" ? "foe" : c.how]}</span></button>`;
       }).join("")}${myPick ? (() => {
         const c = myPick.card ? G.CARDS[myPick.card] : null;
-        return `<button class="sn-card locked" id="unpick" aria-label="Take back your pick">
-          <span class="e">${c ? c.emoji : "♻️"}</span><span class="t">${c ? esc(c.name) : "Saving up"}${myPick.target >= 0 ? ` → ${nm(myPick.target)}` : ""}</span>
-          <span class="how">tap to take back</span></button>`;
+        return `<button class="sn-card locked" id="unpick" aria-label="Take back your pick" style="--r:${((cnt - 1) / 2 * 3).toFixed(1)}">
+          <span class="e">${c ? c.emoji : "♻️"}</span><span class="t">${c ? esc(c.name) : "Swapped"}${myPick.target >= 0 ? ` → ${nm(myPick.target)}` : ""}</span><span class="how">Picked: tap to undo</span></button>`;
       })() : ""}</div>`;
+      let act;
       if (selCard && canAct) {
-        const c = G.CARDS[selCard];
-        let pv = "", tbtns = "";
-        if (selTargets.length && affordable) {
-          if (needsTarget) {
-            tbtns = selTargets.map((t) => {
-              const p = previewMove(s, me, selCard, t);
-              return `<div class="pv-target"><button class="primary small" data-target="${t}">${c.emoji} on ${nm(t)}</button>${previewHtml(s, me, p, selCard)}</div>`;
-            }).join("");
-          } else if (selCard !== "forecast") pv = previewHtml(s, me, previewMove(s, me, selCard, null), selCard);
+        const c = G.CARDS[selCard], cc = G.cardCost(s, selCard);
+        const info = `<button class="sn-info" id="info" aria-label="What ${esc(c.name)} does">?</button>`, swap = `<button class="soft" id="swap">Swap</button>`;
+        if (!selTargets.length) act = `<p class="sn-verdict">Can't use this right now.</p><div class="sn-act">${info}${swap}</div>`;
+        else if (!affordable) act = `<p class="sn-verdict">Not enough budget left (you have ${money(s.cash[me])}).</p><div class="sn-act">${info}${swap}</div>`;
+        else if (needsTarget) act = `<p class="sn-verdict">Pick a neighbour, here or on the board.</p><div class="sn-act targets">${info}${swap}${selTargets.map((t) => `<button class="go" data-target="${t}">${c.kind === "line" ? "With" : "On"} ${nm(t)}${cc ? `, ${money(cc)}` : ""}</button>`).join("")}</div>`;
+        else {
+          const v = selCard !== "forecast" ? previewMove(s, me, selCard, null) : null;
+          act = `${v ? `<div class="sn-verdict">${verdict(s, me, selCard, v)}</div>` : ""}<div class="sn-act">${info}${swap}<button class="go" id="play">${VERB[selCard] || "Build"} ${esc(c.name.toLowerCase())}${cc ? `, ${money(cc)}` : ""}</button></div>`;
         }
-        const cc = G.cardCost(s, selCard);
-        detail = `<div class="sn-detail"><button class="sn-close" id="close" aria-label="Close">✕</button><p><b>${c.emoji} ${esc(c.name)}</b> <span class="pill">${cc ? money(cc) : "free"}${cc < c.cost ? " 🎁" : ""}</span></p>
-          <details class="learnmore"><summary>What it does</summary><p class="small">${esc(c.text)}</p><p class="learn">📘 ${esc(c.learn)}</p></details>
-          ${!selTargets.length ? `<p class="muted small">Can't use this right now.</p>` : !affordable ? `<p class="muted small">Not enough budget left (you have ${money(s.cash[me])}).</p>` : ""}
-          ${pv}${tbtns}
-          <div class="row">
-            ${selTargets.length && affordable && !needsTarget ? `<button class="primary" id="play">Play${cc ? ` (−${money(cc)})` : ""}</button>` : ""}
-            <button class="ghost" id="swap">♻️ Swap it</button>
-          </div></div>`;
+      } else act = `<div class="sn-status">${status}<span class="sn-timer"></span></div>`;
+      let guessRow = "";
+      if (myPick) {
+        const g = s.guess[me];
+        guessRow = `<div class="sn-guess" role="group" aria-label="Guess whose yard floods worst"><span>🎯 Who floods worst?</span>
+          ${s.order.map((_, i) => `<button class="${g === i ? "on" : ""}" data-guess="${i}"><i class="dot" style="background:${COLORS[i]}"></i>${nm(i)}</button>`).join("")}
+          <button class="${g === -1 ? "on" : ""}" data-guess="-1">Nobody</button></div>`;
       }
-    }
-    let guessRow = "";
-    if (playing && !s.finished && !replaying && myPick) {
-      const g = s.guess[me];
-      guessRow = `<div class="sn-guess" role="group" aria-label="Guess whose yard floods worst"><span>🎯 Who floods worst?</span>
-        ${s.order.map((_, i) => `<button class="${g === i ? "on" : ""}" data-guess="${i}"><i class="dot" style="background:${COLORS[i]}"></i>${nm(i)}</button>`).join("")}
-        <button class="${g === -1 ? "on" : ""}" data-guess="-1">Nobody</button></div>`;
-    }
-    let end = "";
-    if (s.finished && !replaying) {
+      tray = budget + hand + guessRow + act;
+    } else if (s.finished) {
       const st = G.standings(s);
-      end = `${s.mode === "coop" ? "" : `<ol class="sn-final">${st.rank.map((r) => `<li>${nm(r.p)}: ${r.wet} in of water</li>`).join("")}</ol>`}
+      tray = `<div class="sn-status done">${status}</div>
+        ${s.mode === "coop" ? "" : `<ol class="sn-final">${st.rank.map((r) => `<li>${nm(r.p)}: ${r.wet}″ of water</li>`).join("")}</ol>`}
         ${recapHtml(s, nm)}
-        ${ctx.spectator ? "" : `<div class="endbar"><button id="again" class="primary">Play again</button><button id="lobby">Lobby</button></div>`}`;
+        ${ctx.spectator ? "" : `<div class="sn-act"><button id="again" class="go">Play again</button><button id="lobby" class="soft">Lobby</button></div>`}`;
+    } else tray = `<div class="sn-status">${status}<span class="sn-timer"></span></div>`;
+
+    // ---------- after the storm: one sheet with who stayed driest and where your rain went ----------
+    let after = "";
+    if (replay && replay.done && replay.sheet && s.storm && !legacy && !s.finished) {
+      const r = s.storm, st = G.storm(r.T), pts = r.yards.map((y) => y.pts), best = Math.min(...pts);
+      const dri = s.order.map((_, i) => i).filter((i) => pts[i] === best);
+      const head = s.mode === "coop" ? (r.creekLoss ? `The creek lost ${r.creekLoss} ♥` : "The creek held")
+        : dri.length === n ? (best ? "Everyone got wet" : "Everyone stayed dry") : `${dri.map(nm).join(" and ")} stayed driest`;
+      const rows = G.standings(s).rank.map((x, k) => `<tr class="${x.p === me ? "me" : ""}"><td class="rk">${k + 1}</td>
+        <td class="who"><i class="dot" style="background:${COLORS[x.p]}"></i>${nm(x.p)}</td>
+        <td class="bar"><span><i style="width:${Math.min(100, pts[x.p] / 18 * 100).toFixed(0)}%"></i></span></td>
+        <td class="pl">${pts[x.p] ? `+${pts[x.p]}″` : "dry"}</td><td class="tot">${s.wet[x.p]}″</td></tr>`).join("");
+      after = `<div class="sn-after" role="dialog" aria-label="After the storm"><span class="grab"></span>
+        <div><h2>${head}</h2><p class="sub">${esc(st.name)}, ${st.depth}″ of rain. ${r.creekLoss ? `Creek lost ${r.creekLoss} ♥.` : "The creek held."}</p></div>
+        <table class="af-tab"><tr><th colspan="3">Deepest water this storm</th><th></th><th>Total</th></tr>${rows}</table>
+        ${me >= 0 ? `<div class="af-split"><b>Where the rain on your yard went</b>${budgetBar(r.yards[me].budget)}
+          <div class="wb-key small"><i class="wb-soaked"></i>soaked in <i class="wb-piped"></i>piped to the street <i class="wb-nbr"></i>spilled next door</div></div>` : ""}
+        <div class="af-btns"><button id="report2" class="ghost-s">Charts</button><button id="afterok" class="dark">${myTurn ? "Next round" : "Back to the block"}</button></div></div>`;
     }
 
     const coach = (s.teach || coachStep < COACH.length) && myTurn && !replaying && s.round === 1 && coachStep < COACH.length && !selCard
       ? `<div class="coach" role="dialog" aria-label="How to play">${COACH[coachStep]}<br><button id="coachnext">${coachStep < COACH.length - 1 ? "Next" : "Got it"}</button></div>` : "";
     el.innerHTML = `
-      <div class="screen sn ${modelView ? "model" : ""} ${replaying ? "replaying" : ""}">
-        <div class="sn-hud">
-          ${stormBar}
-          <button class="hud-next" id="odds" title="Next storm odds${s.event !== "none" ? ` · ${esc(ev.name)}` : ""}">${!s.finished && s.event !== "none" ? ev.emoji + " " : ""}${stormLine}</button>
-          <button class="hud-creek" id="creek" aria-label="Creek health">🏞️ ♥${sv.creek}</button>
-          <button class="hud-icon ${modelView ? "on" : ""}" id="model" aria-label="Model view">🔬</button>
-          ${modelView ? `<button class="hud-icon" id="inp" aria-label="Download the SWMM .inp">⬇</button>` : ""}
+      <div class="screen sn ${modelView ? "model" : ""} ${replaying ? "replaying" : ""} ${raining ? "raining" : ""}">
+        ${sky}
+        <div class="sn-boardwrap">
+          <svg class="sn-board ${tall ? "tall" : ""}" viewBox="${B.viewBox}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="The block: ${n} yards, a street and the creek">${B.svg}</svg>
+          <div class="sn-rain" style="opacity:0"></div>
+          ${overlay}
+          ${coach}
         </div>
-        <div class="sn-main">
-          <div class="sn-boardwrap">
-            <svg class="sn-board" viewBox="${B.viewBox}" preserveAspectRatio="${tall && selCard && canAct ? "xMidYMin" : "xMidYMid"} meet" role="img" aria-label="The block: ${n} yards, a street and the creek">${B.svg}</svg>
-            <div class="sn-rain" style="opacity:0"></div>
-            ${overlay}
-            ${coach}
-            ${wide ? "" : detail}
-          </div>
-          <div class="sn-side">
-            <div class="statusbar">${status}<span class="sn-timer"></span><span class="sub">${sub}</span></div>
-            ${wide ? detail : ""}${hand}${guessRow}${end}
-            ${wide || showLog ? `<div class="sn-log ${showLog ? "open" : ""}">${s.log.slice(0, showLog ? 24 : 1).map((l) => `<div>${esc(l)}</div>`).join("")}</div>` : ""}
-          </div>
-        </div>
+        <div class="sn-rail">${standings}<div class="sn-soil">${tray}</div></div>
+        ${after}
       </div>`;
+
 
     // static water (after the replay, or for spectators joining late)
     const svg = el.querySelector(".sn-board");
@@ -887,6 +945,12 @@ startRoom({
     el.querySelector("#close")?.addEventListener("click", () => { sel = -1; rerender(); });
     el.querySelector("#replay")?.addEventListener("click", () => { replay.start = performance.now(); replay.done = false; rerender(); });
     el.querySelector("#skip")?.addEventListener("click", () => { replay.start = performance.now() - REPLAY_MS - replay.pre; });
+    el.querySelector("#afterok")?.addEventListener("click", () => { replay.sheet = false; rerender(); });
+    el.querySelector("#info")?.addEventListener("click", () => {
+      const c = G.CARDS[selCard];
+      modal(`<h2>${c.emoji} ${esc(c.name)}</h2><p>${esc(c.text)}</p><p class="learn">📘 ${esc(c.learn)}</p>
+        ${selTargets.length && !needsTarget && selCard !== "forecast" ? previewHtml(s, me, previewMove(s, me, selCard, null), selCard) : ""}`, "Back");
+    });
     el.querySelector("#unpick")?.addEventListener("click", () => act((st) => G.unpick(st, ctx.uid)));
     el.querySelector("#model")?.addEventListener("click", () => { modelView = !modelView; localStorage.setItem("sn:model", modelView ? "1" : "0"); rerender(); });
     el.querySelector("#inp")?.addEventListener("click", () => downloadInp(s));

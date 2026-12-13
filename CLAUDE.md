@@ -43,6 +43,15 @@ and stores compact replay frames (layout in `frameIndex(n)`) and pipe capacities
 - The storm replay is ~15 s with a time warp (`warp`) that slows down while it's raining and yards are wet.
 - Keep text short. The storm report is one creek gauge, one table (deepest, score, where the rain went) and folded charts.
 
+## v1.3 layout: sky, ground, soil
+- The screen is a slice of the block. Sky (`.sn-sky`): round pips and the storm odds tiles (`.so-t`, width by chance), or the storm name and rain
+  chart while it rains. Ground: the board, a bit past the screen edges on phones; name flags only (scores live in the buckets).
+  Rail (`.sn-rail`): standings as buckets that fill with each yard's inches (`data-bucket`, filled live by `liveTray`), or creek hearts in co-op,
+  then the soil tray (`.sn-soil`): budget coins, fanned hand, one action row. While it rains the tray is the creek flow bar and hearts.
+- After a watched storm, `.sn-after` sheet: who stayed driest, each yard's deepest water, where your rain went, Charts (the old report).
+- Fonts: Fredoka for display and numbers, Atkinson Hyperlegible for text. Blue only means water. Desktop: board left, the rail in soil on the right.
+- Screenshots without Firebase: serve the repo and route `shared/room.js` to a stub that calls `render` with a local state and bots.
+
 ## v0.7–v0.9 additions
 - Cards: regrade $2k once; berm also digs your side; city upsizes the street sewer one size; leaves clog to 60%;
   green street (`greenst`) cuts the uphill area's paving (`s.uphill`).

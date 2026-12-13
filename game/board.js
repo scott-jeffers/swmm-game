@@ -182,9 +182,6 @@ export function board(o) {
   const { s, me, L, nm, online, modelView } = o;
   const n = s.order.length, ls = G.lines(n), segs = G.sewerLinks(n);
   const pr = projector(L, o.tall), P = pr.P;
-  // inches of water each yard took in the last storm, shown on its chip so the board tells the story
-  const hit = (i) => { const y = !o.replaying && s.storm && s.storm.yards && s.storm.yards[i];
-    return y && y.pts ? ` <tspan class="hit">+${y.pts}″</tspan>` : ""; };
   const coop = s.mode === "coop";
   // what was just built: grows in while picks are revealed (and in a card preview), then glows until the next reveal
   const reveals = (o.build || []).filter((x) => !x.swap && G.CARDS[x.card]);
@@ -270,12 +267,14 @@ export function board(o) {
     prop(x, y, k % 3 === 0 ? `<ellipse cx="${q[0]}" cy="${q[1] - 2}" rx="4" ry="2.6" class="rock"/>`
       : `<g class="reeds">${[-2, 0, 2].map((d) => `<line x1="${q[0] + d}" y1="${q[1]}" x2="${q[0] + d * 1.6}" y2="${q[1] - 8 - Math.abs(d)}"/>`).join("")}</g>`);
   }
-  const ct = P(LW + CREEK_W / 2, 6);
-  labels.push(`<g class="chip creek" data-creekchip><rect x="${ct[0] - 28}" y="${ct[1] - 30}" width="56" height="28" rx="5"/>
-    <text x="${ct[0]}" y="${ct[1] - 18}">🏞️ ♥${s.creek}/${G.CREEK.start}</text>
+  const ct = o.tall ? P(LW - 44, 14) : P(LW + CREEK_W / 2, 6);
+  const CK = o.tall ? 1.7 : 1.1;
+  // phones in co-op already show the hearts under the board
+  if (!(o.tall && s.mode === "coop")) labels.push(`<g transform="translate(${ct[0]} ${ct[1]}) scale(${CK}) translate(${-ct[0]} ${-ct[1]})"><g class="chip creek" data-creekchip role="button" tabindex="0" aria-label="Creek health: ${s.creek} of ${G.CREEK.start} hearts"><rect x="${ct[0] - 30}" y="${ct[1] - 30}" width="60" height="28" rx="9"/>
+    <text x="${ct[0]}" y="${ct[1] - 17.5}"><tspan class="cr-l">Creek</tspan> <tspan class="cr-h">♥</tspan>${s.creek}</text>
     <rect x="${ct[0] - 22}" y="${ct[1] - 12}" width="44" height="5" rx="2.5" class="cg-bg"/>
     <rect data-cg data-w="44" x="${ct[0] - 22}" y="${ct[1] - 12}" width="0" height="5" rx="2.5" fill="#3b8fe0"/>
-    <line x1="${ct[0] - 22 + 44 / 1.5}" x2="${ct[0] - 22 + 44 / 1.5}" y1="${ct[1] - 14}" y2="${ct[1] - 5}" class="cg-line"/></g>`);
+    <line x1="${ct[0] - 22 + 44 / 1.5}" x2="${ct[0] - 22 + 44 / 1.5}" y1="${ct[1] - 14}" y2="${ct[1] - 5}" class="cg-line"/></g></g>`);
   const cb = P(LW + CREEK_W / 2, L.H - 4);
   if (modelView) labels.push(`<text x="${cb[0] + 6}" y="${cb[1] + 4}" class="creeklbl"></text>`);
   const cs = P(LW + CREEK_W / 2, L.H * 0.45);
@@ -380,17 +379,18 @@ export function board(o) {
     // name chip floating over the house: who, and (compete) inches of water so far
     const turn = !s.finished && !s.picks[i];          // still picking this round
     const top = P(h.x + h.w / 2, h.y + h.h / 2, 44);
-    const K = o.tall ? 1.3 : 1;                         // phones: bigger chips, details live in the house sheet
+    const K = o.tall ? 2 : 1.15;                         // phones: bigger chips, details live in the house sheet
     const bd = modelView && !o.tall ? o.badges(y).filter(Boolean).join("  ") : "";
-    const label = `${s.finished ? "" : turn ? "🤔 " : "✓ "}${nm(i).replace(/^🤖 /, "")}`;
-    const wch = K * Math.min(170, Math.max(50, 16 + label.length * 5.8 + (coop ? 0 : 28) + (hit(i) ? 20 : 0), bd ? 16 + bd.length * 5.2 : 0));
+    const label = `${nm(i).replace(/^🤖 /, "")}${s.finished ? "" : turn ? " …" : " ✓"}`;
+    // a name flag on a stake: the score lives in the buckets, so the flag just says whose yard it is
+    const wch = K * Math.min(170, Math.max(40, 22 + label.length * 5.3, bd ? 16 + bd.length * 5.2 : 0));
     const ch = (bd ? 28 : 17) * K, cx0 = top[0] - wch / 2, cy0 = top[1] - ch;
-    labels.push(`<g class="chip who ${turn ? "turn" : ""} ${online[uid] === false ? "off" : ""}" data-chip="${i}" style="font-size:${10 * K}px">
-      <rect x="${cx0}" y="${cy0}" width="${wch}" height="${ch}" rx="5"/>
-      <rect x="${cx0}" y="${cy0 + 3}" width="3.5" height="${ch - 6}" rx="1.5" fill="${COLORS[i]}"/>
-      <text x="${cx0 + 8}" y="${cy0 + 12 * K}" class="nm">${label}${coop ? "" : ` <tspan class="wetpts">${s.wet[i]}″</tspan>`}${hit(i)}</text>
+    labels.push(`<g class="chip who ${turn ? "turn" : ""} ${i === me ? "me" : ""} ${online[uid] === false ? "off" : ""}" data-chip="${i}" style="font-size:${10 * K}px;--pc:${COLORS[i]}">
+      <rect x="${cx0}" y="${cy0}" width="${wch}" height="${ch}" rx="${bd ? 7 : ch / 2}"/>
+      <circle cx="${cx0 + 9 * K}" cy="${cy0 + 8.5 * K}" r="${4.6 * K}" fill="${COLORS[i]}"/>
+      <text x="${cx0 + 16 * K}" y="${cy0 + 12 * K}" class="nm" style="font-size:${10 * K}px">${label}</text>
       ${bd ? `<text x="${cx0 + 8}" y="${cy0 + 23.5}" class="bdg">${esc(bd)}</text>` : ""}
-      <polygon points="${top[0] - 4},${top[1]} ${top[0] + 4},${top[1]} ${top[0]},${top[1] + 4}" class="tail"/>
+      <line x1="${top[0]}" x2="${top[0]}" y1="${top[1]}" y2="${top[1] + 7 * K}" stroke="${COLORS[i]}" stroke-width="${1.6 * K}" class="stake"/>
     </g>`);
     if (modelView) {
       const m = (x, yy, t, cls = "", attr = "") => { const q = P(x, yy); labels.push(`<text x="${q[0]}" y="${q[1]}" class="mdl ${cls}" ${attr}>${t}</text>`); };
@@ -431,7 +431,7 @@ export function board(o) {
       fx.push(`<path d="M${pt(a)} Q${pt(m)} ${pt(e)}" class="pv-arc"/>`);
     });
     fx.push(`<g class="pv-spot"><ellipse cx="${sp[0]}" cy="${sp[1]}" rx="22" ry="11" class="pv-ring"/>
-      <g class="pv-tag"><rect x="${sp[0] - 4 - (text.length * 2.9 + 14)}" y="${sp[1] - 40}" width="${text.length * 5.8 + 36}" height="20" rx="10"/>
+      <g class="pv-tag" transform="translate(${sp[0]} ${sp[1]}) scale(${o.tall ? 1.8 : 1.15}) translate(${-sp[0]} ${-sp[1]})"><rect x="${sp[0] - 4 - (text.length * 2.9 + 14)}" y="${sp[1] - 40}" width="${text.length * 5.8 + 36}" height="20" rx="10"/>
       <text x="${sp[0] + 4}" y="${sp[1] - 26}">${c.emoji} ${esc(text)}</text></g></g>`);
   }
   // ---- picks flipping over: each one pops in where it works, one player after another; nasty cards fly over
