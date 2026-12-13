@@ -124,7 +124,7 @@ function paintFrame(el, s, f, t) {
   const clock = el.querySelector(".sn-clock");
   if (clock) {
     const mins = Math.round(t * 240);
-    clock.textContent = `⏱ ${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, "0")} · ${f[0].toFixed(1)} in/hr`;
+    clock.textContent = `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, "0")}`;
   }
 }
 
@@ -281,7 +281,8 @@ function budgetBar(b) {
 }
 
 /** One or two sentences on what the storm teaches, from what actually happened. */
-function lessons(s) {
+function lessons(s) { return lessonLines(s).map((l) => `<p class="lesson">${l}</p>`).join(""); }
+function lessonLines(s) {
   const r = s.storm, n = s.order.length, out = [];
   const nm = (i) => esc(s.names[s.order[i]] || "?");
   const flooded = r.streets.map((f, k) => (f ? k : -1)).filter((k) => k >= 0);
@@ -295,7 +296,53 @@ function lessons(s) {
   if (out.length < 2 && fees.length > 1 && fees[fees.length - 1].f - fees[0].f >= 0.3)
     out.push(`💳 ${nm(fees[0].i)} paid a parcel fee of ${money(fees[0].f)} against ${nm(fees[fees.length - 1].i)}'s ${money(fees[fees.length - 1].f)}. Cities like Philadelphia bill by impervious area and give credits for managing rain on your own lot.`);
   if (!out.length) out.push(`☔ ${G.storm(r.T).name}: ${r.depth}″ in two hours.`);
-  return out.slice(0, 2).map((l) => `<p class="lesson">${l}</p>`).join("");
+  return out.slice(0, 2);
+}
+
+/** Tiny rain + your-yard sparkline for the storm bar; its cursor follows the replay. */
+function spark(s, me) {
+  const fr = s.storm.frames, fi = G.frameIndex(s.order.length), N = fr.length - 1 || 1, i = Math.max(0, me);
+  const pr = Math.max(...fr.map((f) => f[0])) || 1, md = Math.max(G.DEPTH.flooded, ...fr.map((f) => f[fi.yard + i]));
+  const bars = fr.map((f, k) => `<rect x="${(k / N * 100 - 1).toFixed(1)}" y="0" width="2" height="${(f[0] / pr * 9).toFixed(1)}" class="hg-rain"/>`).join("");
+  const line = fr.map((f, k) => `${k ? "L" : "M"}${(k / N * 100).toFixed(1)} ${(24 - f[fi.yard + i] / md * 14).toFixed(1)}`).join("");
+  return `<svg class="hud-spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">${bars}
+    <path d="${line}" class="hg-y me" stroke="${COLORS[i]}"/><line class="hg-cursor" x1="0" x2="0" y1="0" y2="24"/></svg>`;
+}
+
+/** The storm report sheet: charts, the bill table and the lessons, opened from the storm bar. */
+function openReport(s, me, nm) {
+  const r = s.storm, st = G.storm(r.T), n = s.order.length;
+  const rows = r.yards.map((y, i) => `<tr class="${i === me ? "me" : ""}">
+    <td><span class="dot" style="background:${COLORS[i]}"></span>${nm(i)}</td>
+    <td>${y.depth.toFixed(2)} ft<br><span class="small muted">${G.damageLabel(y.depth)}${y.dmgStreet ? " · street flooded" : ""}</span></td>
+    <td class="neg">${y.damage ? "−" + money(y.damage) : "—"}</td>
+    <td class="neg">${y.bill ? "−" + money(y.bill) : "—"}<br><span class="small muted">${y.parcel != null ? `parcel ${money(y.parcel)}` : ""}${y.creekBill ? ` · creek ${money(y.creekBill)}` : ""}</span></td>
+    <td class="wbcell">${budgetBar(y.budget)}</td></tr>`).join("");
+  const chart = chartView === "profile" && r.prof
+    ? `${profileSvg(s, me)}<p class="small muted">Long profile of your street at the storm's peak: yards, yard pipes, inlets, the shared sewer and the creek outfall. The blue line is the water surface (HGL).</p>`
+    : `${hydrograph(s, me)}`;
+  modal(`<div class="sn-report">
+    <h2>⛈️ ${esc(st.name)} <span class="muted small">${st.depth}″ in 2 hours · round ${r.round}</span></h2>
+    ${lessons(s)}
+    <div class="seg" role="tablist">
+      <button class="${chartView !== "profile" ? "on" : ""}" data-chart="hydro">📈 Hydrograph</button>
+      ${r.prof ? `<button class="${chartView === "profile" ? "on" : ""}" data-chart="profile">📐 Pipe profile</button>` : ""}
+    </div>
+    ${chart}
+    <table class="sn-tab"><tr><th></th><th>peak</th><th>home</th><th>bills</th><th>where the rain went</th></tr>${rows}</table>
+    <div class="wb-key small"><i class="wb-soaked"></i>soaked or held <i class="wb-piped"></i>piped <i class="wb-nbr"></i>to neighbours <i class="wb-flood"></i>left in yard</div>
+    <p class="small muted">Creek peaked at ${r.creekPeak} cfs (it scours above ${G.creekErode(n)} cfs)${r.creekLoss ? `, and lost <b class="neg">${r.creekLoss}♥</b>` : ", no damage"}.</p>
+  </div>`, "Back to the block");
+  const m = document.querySelector(".modal:last-of-type");
+  if (!m) return;
+  if (chartView === "profile" && r.prof) {
+    const fi = G.frameIndex(n), fr = r.frames, i = Math.max(0, me);
+    let pk = 0; fr.forEach((f, k) => { if (f[fi.yard + i] > fr[pk][fi.yard + i]) pk = k; });
+    paintProfile(m, s, fr[pk], me);
+  }
+  m.querySelectorAll("[data-chart]").forEach((b) => b.addEventListener("click", () => {
+    chartView = b.dataset.chart; localStorage.setItem("sn:chart", chartView); m.remove(); openReport(s, me, nm);
+  }));
 }
 
 // ---------------------------------------------------------------- UI state
@@ -303,7 +350,7 @@ let sel = -1;            // selected card slot
 let busy = false;
 let prev = null;
 let showLog = false;
-let chartView = localStorage.getItem("sn:chart") || "profile";
+let chartView = localStorage.getItem("sn:chart") || "hydro";
 let showMore = window.matchMedia("(min-width: 900px)").matches;
 
 function badges(y) {
@@ -332,7 +379,7 @@ startRoom({
   id: "storm-neighbors",
   title: "Storm Neighbors",
   emoji: "⛈️",
-  version: "0.5",
+  version: "0.6",
   minPlayers: 2,
   maxPlayers: 4,
   rules: RULES,
@@ -407,39 +454,29 @@ startRoom({
     const nextKnown = playing && s.peek[me] && !s.finished;
     const big = odds.filter((o) => o.T >= 25).reduce((a, o) => a + o.p, 0);
     const stormLine = s.finished ? "Game over" : nextKnown
-      ? `📻 Next: <b>${G.storm(s.next).name}</b> (${G.storm(s.next).depth}″)`
-      : `Next storm: ${Math.round(big * 100)}% chance of 25-yr or worse`;
+      ? `📻 Next: <b>${G.storm(s.next).name}</b>`
+      : `Next: <b>${Math.round(big * 100)}%</b> big`;
 
-    let result = "";
+    // ---------- storm bar (the board stays the hero; the charts live in the Storm report sheet) ----------
+    const wide = window.matchMedia("(min-width: 900px) and (min-aspect-ratio: 1/1)").matches;
+    let stormBar = "", overlay = "";
     if (s.storm && !legacy) {
-      const st = G.storm(s.storm.T), r = s.storm;
-      const rows = r.yards.map((y, i) => `<tr class="${i === me ? "me" : ""}">
-        <td><span class="dot" style="background:${COLORS[i]}"></span>${nm(i)}</td>
-        <td>${y.depth.toFixed(2)} ft<br><span class="small muted">${G.damageLabel(y.depth)}${y.dmgStreet ? " · street flooded" : ""}</span></td>
-        <td class="neg">${y.damage ? "−" + money(y.damage) : "—"}</td>
-        <td class="neg">${y.bill ? "−" + money(y.bill) : "—"}<br><span class="small muted">${y.parcel != null ? `parcel ${money(y.parcel)}` : ""}${y.creekBill ? ` · creek ${money(y.creekBill)}` : ""}</span></td>
-        <td class="wbcell">${budgetBar(y.budget)}</td></tr>`).join("");
-      result = `<div class="sn-replaybox ${replaying ? "" : "done"}">
-        <div class="sn-res-h"><b>⛈️ ${esc(st.name)}</b> · ${st.depth}″ in 2 hrs <span class="sn-clock"></span>
-          ${r.prof ? `<button class="ghost small" id="chart">${chartView === "hydro" ? "📐 Profile" : "📈 Hydrograph"}</button>` : ""}
-          ${replaying ? `<button class="ghost small" id="skip">⏭ Skip</button>` : `<button class="ghost small" id="replay">↻</button>`}</div>
-        ${s.last && s.last.shown ? `<div class="sn-reveal">${s.last.shown.map((x) => `<span class="${x.fizzle ? "fizzle" : ""}"><span class="dot" style="background:${COLORS[x.p]}"></span>${nm(x.p)} ${x.swap ? "♻️ saved" : `${G.CARDS[x.card].emoji} ${esc(G.CARDS[x.card].name)}${x.target != null ? ` → ${nm(x.target)}` : ""}`}</span>`).join("")}</div>` : ""}
-        ${chartView === "hydro" || !r.prof ? hydrograph(s, me) : profileSvg(s, me)}
-        <div class="sn-res">
-          <div class="sn-sum">${r.yards.map((y, i) => `<span><span class="dot" style="background:${COLORS[i]}"></span>${nm(i)} ${y.depth.toFixed(2)} ft · <span class="neg">−${money(y.damage + y.bill)}</span></span>`).join("")}</div>
-          <details class="sn-more" ${showMore ? "open" : ""}><summary>Where the water went & what it teaches</summary>
-          <table class="sn-tab"><tr><th></th><th>peak</th><th>home</th><th>bills</th><th>where the rain went</th></tr>${rows}</table>
-          <div class="wb-key small"><i class="wb-soaked"></i>soaked/held <i class="wb-piped"></i>piped <i class="wb-nbr"></i>to neighbours <i class="wb-flood"></i>left in yard
-            · creek ${r.creekPeak} cfs${r.creekLoss ? ` <b class="neg">−${r.creekLoss}♥</b>` : " ✓"}</div>
-          ${lessons(s)}
-          </details>
-        </div>
-      </div>`;
+      const st = G.storm(s.storm.T);
+      stormBar = `<button class="hud-storm" id="report" aria-label="Open the storm report">
+          <span class="hud-name">⛈️ <b>${esc(st.name)}</b> <span class="muted">${st.depth}″</span></span>
+          ${spark(s, me)}<span class="sn-clock"></span>${replaying ? "" : `<span class="hud-more">Report</span>`}</button>`;
+      if (replaying) {
+        if (s.last && s.last.shown) overlay += `<div class="sn-reveal">${s.last.shown.map((x) => `<span class="${x.fizzle ? "fizzle" : ""}"><i class="dot" style="background:${COLORS[x.p]}"></i>${nm(x.p)} ${x.swap ? "♻️ saved" : `${G.CARDS[x.card].emoji} ${esc(G.CARDS[x.card].name)}${x.target != null ? ` → ${nm(x.target)}` : ""}`}</span>`).join("")}</div>`;
+        overlay += `<button class="sn-skip" id="skip">⏭ Skip</button>`;
+      } else if (!selCard || wide) {
+        const l = lessonLines(s)[0];
+        if (l) overlay += `<button class="sn-caption" id="report2"><span>${l}</span><b>Storm report</b></button>`;
+      }
     }
 
     // ---------- status ----------
-    let status, sub = `Round ${Math.min(s.round, s.rounds)} of ${s.rounds} · ${s.years} yr${s.years > 1 ? "s" : ""} per round · ${s.mode === "coop" ? `co-op (goal avg ${money(G.COOP_GOAL)})` : "compete"}`;
-    if (playing) sub += ` · you: 🏠${money(s.value[me])} 💵${money(s.cash[me])}`;
+    let status, sub = `Round ${Math.min(s.round, s.rounds)} of ${s.rounds}${s.mode === "coop" ? ` · co-op, goal avg ${money(G.COOP_GOAL)}` : ""}`;
+    if (playing) sub += ` · 🏠 ${money(s.value[me])} · 💵 ${money(s.cash[me])}`;
     if (s.finished) {
       const st = G.standings(s);
       status = s.mode === "coop"
@@ -451,7 +488,7 @@ startRoom({
     else status = `Waiting for ${waitingOn.map(nm).join(", ")}…`;
 
     // ---------- hand ----------
-    let hand = "";
+    let hand = "", detail = "";
     if (playing && !s.finished) {
       hand = `<div class="sn-hand">${s.hands[me].map((cid, k) => {
         const c = G.CARDS[cid], ok = G.targets(s, me, cid).length > 0 && G.canAfford(s, me, cid);
@@ -460,7 +497,12 @@ startRoom({
           <span class="e">${c.emoji}</span><span class="t">${esc(c.name)}</span>
           <span class="how">${c.how === "keep" ? "keep" : c.how === "send" ? "send" : ""}</span>
         </button>`;
-      }).join("")}</div>`;
+      }).join("")}${myPick ? (() => {
+        const c = myPick.card ? G.CARDS[myPick.card] : null;
+        return `<button class="sn-card locked" id="unpick" aria-label="Take back your pick">
+          <span class="e">${c ? c.emoji : "♻️"}</span><span class="t">${c ? esc(c.name) : "Saving up"}${myPick.target >= 0 ? ` → ${nm(myPick.target)}` : ""}</span>
+          <span class="how">tap to take back</span></button>`;
+      })() : ""}</div>`;
       if (selCard && canAct) {
         const c = G.CARDS[selCard];
         let pv = "", tbtns = "";
@@ -472,7 +514,7 @@ startRoom({
             }).join("");
           } else if (selCard !== "forecast") pv = previewHtml(s, me, previewMove(s, me, selCard, null));
         }
-        hand += `<div class="sn-detail"><p><b>${c.emoji} ${esc(c.name)}</b> <span class="pill">${c.cost ? money(c.cost) : "free"}</span> — ${esc(c.text)}</p>
+        detail = `<div class="sn-detail"><button class="sn-close" id="close" aria-label="Close">✕</button><p><b>${c.emoji} ${esc(c.name)}</b> <span class="pill">${c.cost ? money(c.cost) : "free"}</span> — ${esc(c.text)}</p>
           <p class="learn">📘 ${esc(c.learn)}</p>
           ${!selTargets.length ? `<p class="muted small">Can't use this right now.</p>` : !affordable ? `<p class="muted small">You can't afford this yet (you have ${money(s.cash[me])}).</p>` : ""}
           ${pv}${tbtns}
@@ -481,11 +523,6 @@ startRoom({
             <button class="ghost" id="swap">♻️ Swap it & save</button>
           </div></div>`;
       }
-    }
-    if (myPick && !s.finished) {
-      const c = myPick.card ? G.CARDS[myPick.card] : null;
-      hand += `<div class="sn-locked">${c ? `${c.emoji} <b>${esc(c.name)}</b>${myPick.target >= 0 ? ` on ${nm(myPick.target)}` : ""}` : "♻️ <b>Saving up</b>"}
-        <span class="muted small">face down until everyone picks</span><button class="ghost small" id="unpick">Take back</button></div>`;
     }
     let end = "";
     if (s.finished) {
@@ -496,22 +533,24 @@ startRoom({
     }
 
     el.innerHTML = `
-      <div class="screen sn ${modelView ? "model" : ""}">
-        <div class="sn-top">
-          <button class="ghost small" id="odds">${stormLine}</button>
-          <button class="ghost small ${modelView ? "on" : ""}" id="model">🔬 Model</button>
-          ${modelView ? `<button class="ghost small" id="inp">⬇ .inp</button>` : ""}
+      <div class="screen sn ${modelView ? "model" : ""} ${replaying ? "replaying" : ""}">
+        <div class="sn-hud">
+          ${stormBar}
+          <button class="hud-next" id="odds" title="Chance the next storm is a 25-year storm or bigger">${stormLine}</button>
+          <button class="hud-icon ${modelView ? "on" : ""}" id="model" aria-label="Model view">🔬</button>
+          ${modelView ? `<button class="hud-icon" id="inp" aria-label="Download the SWMM .inp">⬇</button>` : ""}
         </div>
         <div class="sn-main">
           <div class="sn-boardwrap">
             <svg class="sn-board" viewBox="${B.viewBox}" preserveAspectRatio="xMidYMid meet">${B.svg}</svg>
             <div class="sn-rain" style="opacity:0"></div>
+            ${overlay}
+            ${wide ? "" : detail}
           </div>
           <div class="sn-side">
-            ${result}
             <div class="statusbar">${status}<span class="sub">${sub}</span></div>
-            ${hand}${end}
-            <div class="sn-log ${showLog ? "open" : ""}">${s.log.slice(0, showLog ? 24 : 2).map((l) => `<div>${esc(l)}</div>`).join("")}</div>
+            ${wide ? detail : ""}${hand}${end}
+            <div class="sn-log ${showLog ? "open" : ""}">${s.log.slice(0, showLog ? 24 : 1).map((l) => `<div>${esc(l)}</div>`).join("")}</div>
           </div>
         </div>
       </div>`;
@@ -548,9 +587,9 @@ startRoom({
       const i = +g.dataset.lot;
       if (canAct && needsTarget && affordable && selTargets.includes(i)) { const k = sel; sel = -1; act((st) => G.play(st, ctx.uid, k, i)); }
     }));
-    el.querySelector("#chart")?.addEventListener("click", () => {
-      chartView = chartView === "hydro" ? "profile" : "hydro"; localStorage.setItem("sn:chart", chartView); rerender();
-    });
+    el.querySelector("#report")?.addEventListener("click", () => openReport(s, me, nm));
+    el.querySelector("#report2")?.addEventListener("click", () => openReport(s, me, nm));
+    el.querySelector("#close")?.addEventListener("click", () => { sel = -1; rerender(); });
     el.querySelector("#replay")?.addEventListener("click", () => { replay.start = performance.now(); replay.done = false; rerender(); });
     el.querySelector("#skip")?.addEventListener("click", () => { replay.start = performance.now() - REPLAY_MS; });
     el.querySelector("#unpick")?.addEventListener("click", () => act((st) => G.unpick(st, ctx.uid)));

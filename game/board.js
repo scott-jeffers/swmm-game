@@ -122,7 +122,10 @@ export function board(o) {
   const { s, me, L, nm, online, modelView } = o;
   const n = s.order.length, ls = G.lines(n), segs = G.sewerLinks(n);
   const pr = projector(L, o.tall), P = pr.P;
-  const ground = [], props = [], labels = [];
+  // what the last storm cost each house (damage + bills), shown on its chip so the board tells the story
+  const hit = (i) => { const y = s.storm && s.storm.yards && s.storm.yards[i]; const v = y ? y.damage + y.bill : 0;
+    return v >= 0.1 ? ` <tspan class="hit">⛈−${v.toFixed(1)}</tspan>` : ""; };
+  const ground = [], props = [], labels = [], depths = [];   // depth readouts go on top of everything
   const prop = (x, y, svg) => props.push({ d: pr.depth(x, y), svg });
 
   // ---- slab edges
@@ -224,18 +227,18 @@ export function board(o) {
     if (y.clogged) { const q = P(inl.x, inl.y); labels.push(`<text x="${q[0]}" y="${q[1] - 2}" class="gi">🍂</text>`); }
     // depth readout over the pond
     const dp = P(p.cx, p.cy);
-    labels.push(`<text data-depth="${i}" x="${dp[0]}" y="${dp[1] + 3}" class="depth"></text>`);
+    depths.push(`<text data-depth="${i}" x="${dp[0]}" y="${dp[1] + 3}" class="depth"></text>`);
     // name chip floating over the house: who, home value, savings, what they've built
     const turn = !s.finished && !s.picks[i];          // still picking this round
     const top = P(h.x + h.w / 2, h.y + h.h / 2, 44);
     const bd = o.badges(y).filter(Boolean).join("  ");
     const label = `${s.finished ? "" : turn ? "🤔 " : "✓ "}${nm(i)}`;
-    const wch = Math.min(170, Math.max(84, 16 + label.length * 5.8 + 50, bd ? 16 + bd.length * 5.2 : 0));
+    const wch = Math.min(170, Math.max(84, 16 + label.length * 5.8 + 50 + (hit(i) ? 34 : 0), bd ? 16 + bd.length * 5.2 : 0));
     const ch = bd ? 28 : 17, cx0 = top[0] - wch / 2, cy0 = top[1] - ch;
     labels.push(`<g class="chip who ${turn ? "turn" : ""} ${online[uid] === false ? "off" : ""}">
       <rect x="${cx0}" y="${cy0}" width="${wch}" height="${ch}" rx="5"/>
       <rect x="${cx0}" y="${cy0 + 3}" width="3.5" height="${ch - 6}" rx="1.5" fill="${COLORS[i]}"/>
-      <text x="${cx0 + 8}" y="${cy0 + 12}" class="nm">${label} <tspan class="val">🏠${Math.round(s.value[i])}</tspan> <tspan class="cash">💵${Math.round(s.cash[i])}</tspan></text>
+      <text x="${cx0 + 8}" y="${cy0 + 12}" class="nm">${label} <tspan class="val">🏠${Math.round(s.value[i])}</tspan> <tspan class="cash">💵${Math.round(s.cash[i])}</tspan>${hit(i)}</text>
       ${bd ? `<text x="${cx0 + 8}" y="${cy0 + 23.5}" class="bdg">${esc(bd)}</text>` : ""}
       <polygon points="${top[0] - 4},${top[1]} ${top[0] + 4},${top[1]} ${top[0]},${top[1] + 4}" class="tail"/>
     </g>`);
@@ -269,6 +272,6 @@ export function board(o) {
   props.sort((x, y) => x.d - y.d);
   return {
     viewBox: `0 0 ${pr.W.toFixed(0)} ${pr.H.toFixed(0)}`,
-    svg: `${slab}<g class="ground" transform="${pr.matrix}">${ground.join("")}</g>${props.map((x) => x.svg).join("")}${labels.join("")}`,
+    svg: `${slab}<g class="ground" transform="${pr.matrix}">${ground.join("")}</g>${props.map((x) => x.svg).join("")}${labels.join("")}${depths.join("")}`,
   };
 }
