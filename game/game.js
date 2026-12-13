@@ -6,27 +6,25 @@ import { board, layout, lineGeom, pondOf, changes, COLORS, VW, CREEK_W, LW } fro
 
 const RULES = `<h2>⛈️ How to play Storm Neighbors</h2>
 <p class="muted">Everyone owns a yard on the same block. Every storm is routed by the real EPA SWMM 5.2 engine.
-Keep water off your lot — but every drop you send away goes somewhere.</p>
+Keep water off your lot, but every drop you send away goes somewhere.</p>
 <ul>
-  <li>You hold <b>4 cards</b>. <b>Everyone picks at the same time</b>: play one (it costs $k from your savings) or swap one and save up. Picks stay face down until the last player picks, and anyone who hasn't picked after ${G.PICK_SECS} seconds saves up automatically. Tap a card to see a <b>what-if</b>: SWMM runs a 2-year and a 10-year storm with and without it.</li>
-  <li>When the picks flip, a <b>storm</b> hits. Each round stands for several years, and you get the biggest storm of those years.</li>
-  <li>Your <b>home value</b> drops with the deepest water in your yard ($5k per foot, more if it reaches the house), when your <b>street floods</b> (−$${G.STREET_DAMAGE}k), and by $${G.CREEK_VIEW}k for every point the <b>creek</b> loses. <b>Keep</b> cards are real improvements: they add half their cost to your home value. If water gets into your house, you get $${G.AID}k of <b>disaster aid</b>.</li>
-  <li>Your <b>savings</b> grow $${G.INCOME}k a round. Each storm the city bills a <b>parcel fee</b> on your impervious area, like Philadelphia's, with <b>credits</b> for storing or soaking water on your lot. It also charges $1k per ${G.FEE_FT3.toLocaleString()} ft³ you pipe to the street, and splits the <b>creek repair</b> by each yard's share of the peak flow it sent.</li>
-  <li>While you pick, <b>guess whose yard floods worst</b> (or that nobody's does). A right guess pays $${G.GUESS}k.</li>
-  <li>Each round has an <b>event</b> (frozen ground, a dry spell, leafy autumn, a green grant…), and the <b>last round is the finale</b>: a 10-year storm or bigger.</li>
-  <li><b>Compete</b>: highest net worth (home + savings) wins. <b>Co-op</b>: the block wins if its average net worth ends at $${G.COOP_GOAL}k or more and the creek survives.</li>
+  <li><b>Everyone picks at once</b>: play a card or swap one. Cards are things you build: a rain garden, a bigger pipe, a berm…
+    You get $${G.INCOME}k each round to spend on them. Tap a card to see what it does to the water.</li>
+  <li>Then a <b>storm</b> hits and you watch where the water goes.</li>
+  <li><b>Compete: stay dry.</b> Each storm scores wet points for how deep your yard got:
+    soggy 1, flooded 2, water in the house 4, and +1 if your street floods. Fewest points wins.</li>
+  <li><b>Co-op: save the creek.</b> The creek starts with ${G.CREEK.start} ♥. When a storm's peak flow passes the point where its banks scour,
+    it loses hearts. Finish with ${G.CREEK_GOAL} ♥ or more.</li>
 </ul>
 <h3>How the water moves</h3>
 <ul>
-  <li><b>Keep</b> cards 🌱 hold or soak water on your lot: they cut the volume you pay fees on and the peak the sewer sees.</li>
-  <li><b>Send</b> cards 🔧 move water off your lot faster — into one street sewer that also carries the whole uphill neighbourhood. When it fills, the street floods and every yard pipe backs up.</li>
-  <li>Property lines are low ridges (${G.LINE_CREST} ft). Once a yard is deeper than that, it spills to the neighbour.</li>
-  <li>Tap <b>🔬 Model</b> to see the SWMM objects and numbers, and download the .inp to open in SWMM yourself. Tap any house to see its details.</li>
+  <li><b>Keep</b> cards 🌱 hold or soak water on your lot. Less runs off, and the peak downstream is lower.</li>
+  <li><b>Send</b> cards 🔧 move water off your lot faster, into one street sewer that also carries the uphill neighbourhood, and on to the creek.</li>
+  <li>Property lines are low ridges (${G.LINE_CREST} ft). Once a yard is deeper than that, it spills next door.</li>
+  <li>Tap the 🏞️ creek to see how its health works, any house for its details, and 🔬 for the SWMM model.</li>
 </ul>
-<h3>Where you'd see this</h3>
-<p class="muted small">Philadelphia bills every parcel for stormwater by its impervious area and gives credits for managing rain on the lot.
-Its <a href="https://water.phila.gov/green-city/" target="_blank" rel="noopener">Green City, Clean Waters</a> program builds rain gardens, tree trenches and green streets
-across the city. Scenarios: a suburban block, a hillside, new development uphill, or rowhomes on a combined sewer (CSO).</p>`;
+<p class="muted small">Philadelphia's <a href="https://water.phila.gov/green-city/" target="_blank" rel="noopener">Green City, Clean Waters</a>
+program builds rain gardens, tree trenches and green streets like these across the city.</p>`;
 
 const app = document.getElementById("app");
 let swmm;
@@ -67,13 +65,29 @@ function fullColor(r) {
 }
 
 // ---------------------------------------------------------------- replay of the last storm
-const REPLAY_MS = 9000;
+const REPLAY_MS = 15000;
 let replay = null;     // { key, start, pre, done }  pre = ms spent building the picks before the rain starts
 let rerenderNow = null;
 let raf = 0;
 let pickTimer = 0;
 let modelView = localStorage.getItem("sn:model") === "1";
 
+/** Replay time warp: spend more of the replay where it's raining and the water is high, less on the dry tail.
+ *  Maps replay fraction u (0–1) to storm-time fraction t (0–1). */
+function warp(storm, u) {
+  if (!storm._warp) {
+    const fr = storm.frames, n = storm.yards.length, fi = G.frameIndex(n);
+    const mx = (f) => Math.max(1e-6, ...fr.map(f));
+    const rain = mx((f) => f[0]), yd = mx((f) => Math.max(...storm.yards.map((_, i) => f[fi.yard + i]))), ck = mx((f) => f[fi.creek]);
+    const w = fr.slice(1).map((f) => 0.12 + f[0] / rain + Math.max(...storm.yards.map((_, i) => f[fi.yard + i])) / yd + f[fi.creek] / ck);
+    const cum = [0]; w.forEach((x) => cum.push(cum[cum.length - 1] + x));
+    storm._warp = cum.map((c) => c / cum[cum.length - 1]);
+  }
+  const c = storm._warp, N = c.length - 1;
+  if (u <= 0) return 0; if (u >= 1) return 1;
+  let k = 0; while (k < N - 1 && c[k + 1] < u) k++;
+  return (k + (u - c[k]) / Math.max(1e-9, c[k + 1] - c[k])) / N;
+}
 /** Frame at replay fraction t, linearly interpolated. */
 function frameAt(storm, t) {
   const fr = storm.frames, x = t * (fr.length - 1), k = Math.min(fr.length - 2, Math.floor(x)), u = x - k;
@@ -164,6 +178,8 @@ function paintFrame(el, s, f, t) {
     const sc = svg.querySelector(".scour");
     if (sc) sc.setAttribute("opacity", scour ? 1 : 0);
   }
+  const cg = svg.querySelector("[data-cg]");
+  if (cg) { const k = Math.min(1.5, cq / G.creekErode(n)); cg.setAttribute("width", (+cg.dataset.w * k / 1.5).toFixed(1)); cg.setAttribute("fill", k >= 1 ? "#c0392b" : k > 0.75 ? "#f29a2e" : "#3b8fe0"); }
   const cl = svg.querySelector(".creeklbl");
   if (cl) cl.textContent = `${cq.toFixed(1)} cfs${cq >= 0.5 ? ` ≈ ${hoses(cq)} hoses` : ""}`;
   const rain = el.querySelector(".sn-rain");
@@ -181,11 +197,11 @@ function paintFrame(el, s, f, t) {
 function tick(el, s) {
   cancelAnimationFrame(raf);
   if (!replay || !s.storm) return;
-  const t = Math.min(1, Math.max(0, (performance.now() - replay.start - replay.pre) / REPLAY_MS));
+  const u = Math.min(1, Math.max(0, (performance.now() - replay.start - replay.pre) / REPLAY_MS)), t = warp(s.storm, u);
   const f = frameAt(s.storm, t);
   paintFrame(el, s, f, t);
   juice(el, s, f, t);
-  if (t < 1) raf = requestAnimationFrame(() => tick(el, s));
+  if (u < 1) raf = requestAnimationFrame(() => tick(el, s));
   else { replay.done = true; if (rerenderNow) rerenderNow(); }
 }
 
@@ -244,36 +260,34 @@ function delta(x, y, fmt, eps) {
   const cls = y < x - eps ? "up" : y > x + eps ? "down" : "same";
   return cls === "same" ? `<span class="pv-same">${fmt(x)}</span>` : `<span class="pv-${cls}">${fmt(x)} → ${fmt(y)}</span>`;
 }
+/** One line on what the card does to the water in a 10-year storm: your yard, the neighbours, the creek. */
 function verdict(s, me, card, pvs) {
+  const { before: b, after: a } = pvs[pvs.length - 1];
   const nbrs = s.order.map((_, i) => i).filter((i) => i !== me);
-  const avg = (f) => pvs.reduce((a, x) => a + f(x), 0) / pvs.length;
-  const mine = avg(({ before: b, after: a }) => b.yards[me].damage + b.yards[me].bill - a.yards[me].damage - a.yards[me].bill);
-  const theirs = avg(({ before: b, after: a }) => nbrs.reduce((t, i) => t + b.yards[i].damage + b.yards[i].bill - a.yards[i].damage - a.yards[i].bill, 0));
-  const creek = avg(({ before: b, after: a }) => a.creekPeak - b.creekPeak);
-  const c = G.CARDS[card], home = c.how === "keep" && c.kind === "self" ? c.cost * G.IMPROVE : 0;
-  const parts = [];
-  parts.push(Math.abs(mine) < 0.05 ? "Barely changes your storm bill" : mine > 0 ? `Saves you ~${money(mine)} a storm` : `Costs you ~${money(-mine)} a storm`);
-  if (home) parts.push(`adds ${money(home)} to your home`);
-  if (nbrs.length && Math.abs(theirs) >= 0.1) parts.push(theirs > 0 ? `helps your neighbours (${money(theirs)})` : `hurts your neighbours (−${money(-theirs)})`);
-  if (Math.abs(creek) >= 0.1) parts.push(creek > 0 ? "raises the creek peak" : "eases the creek");
-  const cls = mine + home > 0.05 && theirs >= -0.05 ? "good" : mine + home < -0.05 ? "bad" : "mixed";
-  return `<div class="pv-verdict ${cls}">${parts.join(", ").replace(/, ([^,]*)$/, " and $1")}.</div>`;
+  const dMe = a.yards[me].depth - b.yards[me].depth;
+  const dNb = nbrs.reduce((t, i) => t + a.yards[i].depth - b.yards[i].depth, 0);
+  const dCk = a.creekPeak - b.creekPeak;
+  const ft = (v) => v.toFixed(2);
+  const out = [];
+  out.push(Math.abs(dMe) < 0.02 ? "Your yard: about the same" : `Your yard: ${ft(b.yards[me].depth)} → ${ft(a.yards[me].depth)} ft`);
+  if (nbrs.length && Math.abs(dNb) >= 0.02) out.push(dNb > 0 ? `neighbours' yards deeper (+${ft(dNb)} ft)` : `neighbours' yards drier (${ft(dNb)} ft)`);
+  if (Math.abs(dCk) >= 0.1) out.push(dCk > 0 ? `creek peak +${dCk.toFixed(1)} cfs` : `creek peak ${dCk.toFixed(1)} cfs`);
+  const good = (s.mode === "coop" ? dCk <= 0.05 && dCk + dMe < 0 : dMe < -0.01), bad = s.mode === "coop" ? dCk > 0.1 : dMe > 0.01;
+  return `<div class="pv-verdict ${good ? "good" : bad ? "bad" : "mixed"}">${out.join(" · ")}<span class="small muted"> in a 10-yr storm</span></div>`;
 }
 function previewHtml(s, me, pvs, card) {
   if (!pvs) return "";
-  const ft = (v) => v.toFixed(2), k = (v) => money(v), cfs = (v) => v.toFixed(1);
-  const cost = (r) => r.yards[me].damage + r.yards[me].bill;
+  const ft = (v) => v.toFixed(2), cfs = (v) => v.toFixed(1);
   const nbrs = s.order.map((_, i) => i).filter((i) => i !== me);
-  const nbrCost = (r) => nbrs.reduce((a, i) => a + r.yards[i].damage + r.yards[i].bill, 0);
+  const nbrDeep = (r) => Math.max(0, ...nbrs.map((i) => r.yards[i].depth));
   const streetTxt = (r) => (r.streets.some(Boolean) ? 1 : 0);
   const row = (label, f) => `<tr><td>${label}</td>${pvs.map(({ before: b, after: a }) => `<td>${f(b, a)}</td>`).join("")}</tr>`;
   return `<div class="pv">${verdict(s, me, card, pvs)}<details ${showNumbers ? "open" : ""} class="pv-more"><summary>SWMM numbers for a 2-yr and a 10-yr storm</summary>
     <table class="pv-tab"><tr><th></th>${PREVIEW_T.map((T) => `<th>${T}-yr storm</th>`).join("")}</tr>
     ${row("Your yard peak", (b, a) => delta(b.yards[me].depth, a.yards[me].depth, (v) => ft(v) + " ft", 0.005))}
     ${row("You pipe away", (b, a) => delta(b.yards[me].budget.piped, a.yards[me].budget.piped, (v) => Math.round(v).toLocaleString() + " ft³", 20))}
-    ${row("Parcel fee", (b, a) => delta(b.yards[me].parcel, a.yards[me].parcel, k, 0.05))}
-    ${row("<b>Your cost</b>", (b, a) => "<b>" + delta(cost(b), cost(a), k, 0.05) + "</b>")}
-    ${nbrs.length ? row("Neighbours' cost", (b, a) => delta(nbrCost(b), nbrCost(a), k, 0.05)) : ""}
+    ${row("Your wet points", (b, a) => delta(b.yards[me].pts, a.yards[me].pts, (v) => `${v} 💧`, 0.5))}
+    ${nbrs.length ? row("Deepest neighbour", (b, a) => delta(nbrDeep(b), nbrDeep(a), (v) => ft(v) + " ft", 0.005)) : ""}
     ${row("Street", (b, a) => delta(streetTxt(b), streetTxt(a), (v) => (v ? "floods" : "dry"), 0.5))}
     ${row("Creek peak", (b, a) => delta(b.creekPeak, a.creekPeak, (v) => cfs(v) + " cfs", 0.05))}
     </table><p class="small muted">Lower is better. 1 cfs ≈ ${hoses(1)} garden hoses; 2,700 ft³ ≈ a backyard pool.</p></details></div>`;
@@ -388,19 +402,16 @@ function lessonLines(s, me = -1) {
   }
   const flooded = r.streets.map((f, k) => (f ? k : -1)).filter((k) => k >= 0);
   if (flooded.length) out.push(`🚧 The street sewer surcharged: the uphill neighbourhood plus every yard pipe sent more than the ${G.SEWER_SIZES[r.sewer ?? s.sewer]}″ pipe could carry, so water came up out of the inlets. Pipes upstream back up when that happens.`);
-  if (r.creekLoss) out.push(`🏞️ The creek peaked at ${r.creekPeak} cfs, above the ${G.creekErode(n)} cfs that scours its banks. Faster drainage = higher peak downstream. The repair bill is split by each yard's share of the peak flow.`);
+  if (r.creekLoss) out.push(`🏞️ The creek peaked at ${r.creekPeak} cfs, above the ${G.creekErode(n)} cfs where its banks scour, so it lost ${r.creekLoss} ♥. Faster drainage means a higher peak downstream.`);
   const spill = r.yards.map((y, i) => ({ i, v: y.budget.toNbr })).filter((x) => x.v > 150).sort((a, b) => b.v - a.v)[0];
   if (spill && out.length < 2) out.push(`🌊 ${nm(spill.i)}'s yard got deeper than the ${G.LINE_CREST} ft property line and spilled ${spill.v.toLocaleString()} ft³ next door.`);
   const best = r.yards.map((y, i) => ({ i, f: y.budget.soaked / y.budget.rain })).sort((a, b) => b.f - a.f)[0];
-  if (out.length < 2 && best) out.push(`🌱 ${nm(best.i)}'s lot soaked or held ${Math.round(best.f * 100)}% of the rain that fell on it. Infiltration and storage cut both the fee and the peak.`);
-  const fees = r.yards.map((y, i) => ({ i, f: y.parcel })).filter((x) => x.f != null).sort((a, b) => a.f - b.f);
-  if (out.length < 2 && fees.length > 1 && fees[fees.length - 1].f - fees[0].f >= 0.3)
-    out.push(`💳 ${nm(fees[0].i)} paid a parcel fee of ${money(fees[0].f)} against ${nm(fees[fees.length - 1].i)}'s ${money(fees[fees.length - 1].f)}. Cities like Philadelphia bill by impervious area and give credits for managing rain on your own lot.`);
+  if (out.length < 2 && best) out.push(`🌱 ${nm(best.i)}'s lot soaked or held ${Math.round(best.f * 100)}% of the rain that fell on it. Infiltration and storage cut both the runoff and the peak.`);
   if (!out.length) out.push(`☔ ${G.storm(r.T).name}: ${r.depth}″ in two hours.`);
   return out.slice(0, 2);
 }
 
-/** Tap a house: who lives there, what they've built, their fee and credits, and their storms so far. */
+/** Tap a house: who lives there, what they've built, their wet points, and their storms so far. */
 function houseSheet(s, i, me, nm) {
   const y = s.yards[i], base = G.newYard(G.baseImperv(s)), c = G.credits(y), hist = s.history;
   const built = [];
@@ -419,11 +430,9 @@ function houseSheet(s, i, me, nm) {
   const maxD = Math.max(G.DEPTH.house, ...hist.map((h) => (h.depth ? h.depth[i] : 0)));
   modal(`<div class="sn-house">
     <h2><span class="dot" style="background:${COLORS[i]}"></span>${nm(i)}${i === me ? "" : "'s house"}</h2>
-    <p>🏠 Home ${money(s.value[i])} · 💵 Savings ${money(s.cash[i])} · net worth <b>${money(G.worth(s, i))}</b></p>
+    <p>💧 <b>${s.wet[i]}</b> wet points so far · 💵 ${money(s.cash[i])} to spend</p>
     ${hill ? `<p class="small muted">⛰️ This lot sits ${hill} ft above the bottom of the street.</p>` : ""}
     <h3>Built so far</h3>${built.length ? `<ul>${built.map((b) => `<li>${b}</li>`).join("")}</ul>` : `<p class="muted small">Nothing yet: a plain lawn, a ${base.imperv}% paved lot and a 4″ pipe.</p>`}
-    <h3>Stormwater fee</h3><p class="small">Parcel fee <b>${money(G.parcelFee(y))}</b> a storm (a bare lot pays ${money(G.parcelFee(base))}).
-      Credits: roof ${Math.round(c.roof * 100)}%, yard ${Math.round(c.lot * 100)}%.</p>
     ${hist.length ? `<h3>Storms</h3><div class="hist">${hist.map((h) => { const d = h.depth ? h.depth[i] : 0;
       return `<i class="${d >= G.DEPTH.flooded ? "bad" : ""}" style="height:${Math.max(4, d / maxD * 100)}%" title="R${h.round} ${h.T}-yr: ${d.toFixed(2)} ft"></i>`; }).join("")}</div>
       <p class="small muted">Deepest water each round (${hist.map((h) => `${h.T}-yr`).join(", ")}). Red means the yard flooded.</p>` : ""}
@@ -484,31 +493,26 @@ function spark(s, me) {
     <path d="${line}" class="hg-y me" stroke="${COLORS[i]}"/><line class="hg-cursor" x1="0" x2="0" y1="0" y2="24"/></svg>`;
 }
 
-/** The storm report sheet: charts, the bill table and the lessons, opened from the storm bar. */
+/** The storm report sheet: charts, the creek gauge, the yard table and the lessons, opened from the storm bar. */
 function openReport(s, me, nm) {
   const r = s.storm, st = G.storm(r.T), n = s.order.length;
   const rows = r.yards.map((y, i) => `<tr class="${i === me ? "me" : ""}">
     <td><span class="dot" style="background:${COLORS[i]}"></span>${nm(i)}</td>
-    <td>${y.depth.toFixed(2)} ft <span class="plain">${plainDepth(y.depth)}</span><br><span class="small muted">${G.damageLabel(y.depth)}${y.dmgStreet ? " · street flooded" : ""}${r.ghost && r.ghost[i] != null ? `<br>without cards ${r.ghost[i].toFixed(2)} ft` : ""}</span></td>
-    <td class="neg">${y.damage ? "−" + money(y.damage) : "—"}</td>
-    <td class="neg">${y.bill ? "−" + money(y.bill) : "—"}<br><span class="small muted">${y.parcel != null ? `parcel ${money(y.parcel)}` : ""}${y.creekBill ? ` · creek ${money(y.creekBill)}` : ""}</span></td>
-    <td class="wbcell">${budgetBar(y.budget)}<span class="small muted">piped ${plainVol(y.budget.piped)}</span></td></tr>`).join("");
-  const chart = chartView === "profile" && r.prof
-    ? `${profileSvg(s, me)}<p class="small muted">Long profile of your street at the storm's peak: yards, yard pipes, inlets, the shared sewer and the creek outfall. The blue line is the water surface (HGL).</p>`
-    : `${hydrograph(s, me)}`;
+    <td>${y.depth.toFixed(2)} ft <span class="plain">${plainDepth(y.depth)}${y.streetFlooded ? ", street flooded" : ""}</span></td>
+    <td class="pts">${y.pts ? `+${y.pts} 💧` : "dry"}</td>
+    <td class="wbcell">${budgetBar(y.budget)}</td></tr>`).join("");
+  const chart = chartView === "profile" && r.prof ? profileSvg(s, me) : hydrograph(s, me);
   modal(`<div class="sn-report">
-    <h2>⛈️ ${esc(st.name)} <span class="muted small">${st.depth}″ in 2 hours · round ${r.round}</span></h2>
+    <h2>⛈️ ${esc(st.name)} <span class="muted small">${st.depth}″ of rain</span></h2>
+    ${creekBox(r.creekPeak, n, r.creekLoss, s.creek)}
+    <table class="sn-tab"><tr><th></th><th>deepest</th><th>score</th><th>where the rain went</th></tr>${rows}</table>
+    <div class="wb-key small"><i class="wb-soaked"></i>soaked in <i class="wb-piped"></i>piped to the street <i class="wb-nbr"></i>spilled next door</div>
     ${lessons(s, me)}
-    ${r.event && r.event !== "none" ? `<p class="small muted">${G.EVENTS[r.event].emoji} ${esc(G.EVENTS[r.event].name)}: ${esc(G.EVENTS[r.event].text)}</p>` : ""}
-    <div class="seg" role="tablist">
-      <button class="${chartView !== "profile" ? "on" : ""}" data-chart="hydro">📈 Hydrograph</button>
-      ${r.prof ? `<button class="${chartView === "profile" ? "on" : ""}" data-chart="profile">📐 Pipe profile</button>` : ""}
-    </div>
-    ${chart}
-    <table class="sn-tab"><tr><th></th><th>peak</th><th>home</th><th>bills</th><th>where the rain went</th></tr>${rows}</table>
-    <div class="wb-key small"><i class="wb-soaked"></i>soaked or held <i class="wb-piped"></i>piped <i class="wb-nbr"></i>to neighbours <i class="wb-flood"></i>left in yard</div>
-    <p class="small muted">Creek peaked at ${r.creekPeak} cfs, about ${hoses(r.creekPeak)} garden hoses (it scours above ${G.creekErode(n)} cfs)${r.creekLoss ? `, and lost <b class="neg">${r.creekLoss}♥</b>` : ", no damage"}.</p>
-    ${r.worst ? `<p class="small muted">🎯 Worst flooding: ${r.worst.map((i) => (i < 0 ? "nobody" : nm(i))).join(", ")}. ${r.yards.map((y, i) => (y.won ? nm(i) : "")).filter(Boolean).join(", ") || "Nobody"} guessed right (+${money(G.GUESS)}).</p>` : ""}
+    <details class="charts"><summary>📈 Charts</summary>
+      <div class="seg" role="tablist">
+        <button class="${chartView !== "profile" ? "on" : ""}" data-chart="hydro">Hydrograph</button>
+        ${r.prof ? `<button class="${chartView === "profile" ? "on" : ""}" data-chart="profile">Pipe profile</button>` : ""}
+      </div>${chart}</details>
   </div>`, "Back to the block");
   const m = document.querySelector(".modal:last-of-type");
   if (!m) return;
@@ -519,7 +523,25 @@ function openReport(s, me, nm) {
   }
   m.querySelectorAll("[data-chart]").forEach((b) => b.addEventListener("click", () => {
     chartView = b.dataset.chart; localStorage.setItem("sn:chart", chartView); m.remove(); openReport(s, me, nm);
+    document.querySelector(".modal:last-of-type .charts")?.setAttribute("open", "");
   }));
+}
+
+/** The creek at a glance: how high the storm's peak got against the flow that scours its banks. */
+function creekBox(peak, n, loss, hearts) {
+  const e = G.creekErode(n), max = Math.max(e * 1.4, peak * 1.05), x = (v) => (v / max * 100).toFixed(1);
+  return `<div class="creekbox"><div class="cb-h">🏞️ <b>Creek ${loss ? `lost ${loss} ♥` : "is fine"}</b> <span class="muted">♥ ${hearts}/${G.CREEK.start}</span></div>
+    <div class="cb-bar"><i style="width:${x(peak)}%" class="${peak > e ? "over" : ""}"></i><b style="left:${x(e)}%"></b></div>
+    <div class="cb-k small muted"><span>Peak flow ${peak.toFixed(1)} cfs</span><span>banks scour at ${e} cfs</span></div></div>`;
+}
+function creekHelp(s) {
+  const n = s.order.length, e = G.creekErode(n);
+  modal(`<h2>🏞️ How the creek's health works</h2>
+    <p>Every pipe on the block, and the whole uphill neighbourhood, drains to this creek. During a storm they all arrive at once.</p>
+    <ul><li>Below <b>${e} cfs</b> the creek carries it fine.</li>
+      <li>Above ${e} cfs the fast water <b>scours its banks</b>: it loses 1 ♥ for every ${G.creekStep(n).toFixed(1)} cfs over, up to ${G.CREEK.maxLoss} ♥ a storm.</li>
+      <li>Water you hold or soak on your lot 🌱 lowers that peak. Bigger pipes and pumps 🔧 raise it.</li></ul>
+    <p>The creek has <b>♥ ${s.creek} of ${G.CREEK.start}</b>.${s.mode === "coop" ? ` In co-op the block wins if it ends with ${G.CREEK_GOAL} ♥ or more.` : ""}</p>`, "Back to the block");
 }
 
 // ---------------------------------------------------------------- UI state
@@ -557,12 +579,12 @@ startRoom({
   id: "storm-neighbors",
   title: "Storm Neighbors",
   emoji: "⛈️",
-  version: "0.9.1",
+  version: "1.0",
   minPlayers: 2,
   maxPlayers: 4,
   rules: RULES,
   options: [
-    { key: "mode", label: "Mode", help: "Compete for the best net worth, or win together as a block.",
+    { key: "mode", label: "Mode", help: "Compete: the driest yard wins. Co-op: keep the creek healthy together.",
       choices: [{ v: "compete", label: "Compete" }, { v: "coop", label: "Co-op" }] },
     { key: "years", label: "Each round is…", help: "More years per round = bigger storms more often.",
       def: "5", choices: [{ v: "1", label: "1 year (calm)" }, { v: "5", label: "5 years" }, { v: "10", label: "10 years (wild)" }] },
@@ -632,16 +654,20 @@ startRoom({
     // ---------- board ----------
     const tall = window.innerWidth < 700 && window.innerHeight > window.innerWidth * 1.2;
     // the selected card, drawn on the board: the state shown already has it applied, with a label of what changed
-    let shownState = s, preview = null;
+    // during the storm replay, show scores from before this storm so the result isn't spoiled
+    const lastH = s.history && s.history[s.history.length - 1];
+    const sv = replaying && lastH && lastH.pts
+      ? { ...s, wet: s.wet.map((w, i) => w - (lastH.pts[i] || 0)), creek: Math.min(G.CREEK.start, s.creek + (lastH.creek || 0)) } : s;
+    let shownState = sv, preview = null;
     if (selCard && canAct && affordable && selTargets.length) {
       const t = needsTarget ? selTargets[0] : null;
       const after = G.applyCard(structuredClone(s), me, selCard, t);
       preview = { card: selCard, p: me, target: t, targets: needsTarget ? selTargets : null,
         text: needsTarget ? "tap a glowing yard" : changes(s, after, me) || G.CARDS[selCard].name };
-      if (!needsTarget) shownState = { ...after, picks: s.picks, value: s.value, cash: s.cash };
+      if (!needsTarget) shownState = { ...after, picks: s.picks, cash: s.cash };
     }
     const building = replaying && s.last && s.last.n && performance.now() - replay.start < 800;
-    const B = board({ s: shownState, me, L, nm, online, modelView, badges, tall, preview,
+    const B = board({ s: shownState, me, L, nm, online, modelView, badges, tall, preview, replaying,
       build: building ? s.last.shown : null,
       ghost: !replaying && s.storm && s.storm.ghost && !preview ? s.storm.ghost : null,
       targetable: (i) => canAct && needsTarget && affordable && selTargets.includes(i) });
@@ -675,13 +701,21 @@ startRoom({
     }
 
     // ---------- status ----------
-    let status, sub = `Round ${Math.min(s.round, s.rounds)} of ${s.rounds}${s.mode === "coop" ? ` · co-op, goal avg ${money(G.COOP_GOAL)}` : ""}`;
-    if (playing) sub += ` · 🏠 ${money(s.value[me])} · 💵 ${money(s.cash[me])}`;
+    const stNow = G.standings(sv), place = playing ? stNow.rank.findIndex((r) => r.p === me) + 1 : 0;
+    const ord = (k) => ["1st", "2nd", "3rd", "4th"][k - 1];
+    let status, sub = `Round ${Math.min(s.round, s.rounds)} of ${s.rounds}`;
+    if (s.mode === "coop") sub += ` · 🏞️ creek ♥ ${sv.creek}/${G.CREEK.start}, need ${G.CREEK_GOAL}`;
+    else if (playing) {
+      const w = sv.wet[me], tied = stNow.rank.filter((r) => r.wet === w).length;
+      const firstTie = stNow.rank.findIndex((r) => r.wet === w) + 1;
+      sub += ` · 💧 ${w} wet ${w === 1 ? "point" : "points"}, ${tied > 1 ? `tied ${ord(firstTie)}` : ord(place)}`;
+    }
+    if (playing) sub += ` · 💵 ${money(s.cash[me])}`;
     if (s.finished) {
       const st = G.standings(s);
       status = s.mode === "coop"
-        ? (st.blockWins ? `🏘️ The block made it! Avg net worth ${money(st.avg)}` : `🌊 The block went under (avg ${money(st.avg)}${st.creekOk ? "" : ", creek destroyed"})`)
-        : `🏆 ${nm(st.rank[0].p)} ${st.rank[0].p === me ? "win" : "wins"} with ${money(st.rank[0].worth)}`;
+        ? (st.blockWins ? `🏞️ The creek made it with ♥ ${s.creek}/${G.CREEK.start}!` : `🌊 The creek is down to ♥ ${s.creek}. The block needed ${G.CREEK_GOAL}.`)
+        : `🏆 ${nm(st.rank[0].p)} stayed driest with ${st.rank[0].wet} 💧`;
     } else if (replaying) status = "⛈️ Storm!";
     else if (myTurn) status = selCard ? (needsTarget ? "Tap a glowing yard" : "Play it?") : "Pick a card";
     else if (myPick) status = `✓ Waiting for ${waitingOn.map(nm).join(", ")}`;
@@ -735,7 +769,7 @@ startRoom({
     let end = "";
     if (s.finished) {
       const st = G.standings(s);
-      end = `<ol class="sn-final">${st.rank.map((r) => `<li>${nm(r.p)} — ${money(r.worth)} <span class="muted small">(home ${money(r.value)} + savings ${money(r.cash)})</span></li>`).join("")}</ol>
+      end = `${s.mode === "coop" ? "" : `<ol class="sn-final">${st.rank.map((r) => `<li>${nm(r.p)} — ${r.wet} 💧 <span class="muted small">(${r.dsum.toFixed(1)} ft of peak water)</span></li>`).join("")}</ol>`}
         ${recapHtml(s, nm)}
         ${ctx.spectator ? "" : `<div class="endbar"><button id="again" class="primary">Play again</button><button id="lobby">Lobby</button></div>`}`;
     }
@@ -747,6 +781,7 @@ startRoom({
         <div class="sn-hud">
           ${stormBar}
           <button class="hud-next" id="odds" title="Next storm odds${s.event !== "none" ? ` · ${esc(ev.name)}` : ""}">${!s.finished && s.event !== "none" ? ev.emoji + " " : ""}${stormLine}</button>
+          <button class="hud-creek" id="creek" aria-label="Creek health">🏞️ ♥${sv.creek}</button>
           <button class="hud-icon ${modelView ? "on" : ""}" id="model" aria-label="Model view">🔬</button>
           ${modelView ? `<button class="hud-icon" id="inp" aria-label="Download the SWMM .inp">⬇</button>` : ""}
         </div>
@@ -822,6 +857,8 @@ startRoom({
     });
     el.querySelectorAll("[data-guess]").forEach((b) => b.addEventListener("click", () => { sfx.tap(); act((st) => G.guess(st, ctx.uid, +b.dataset.guess)); }));
     el.querySelector("#coachnext")?.addEventListener("click", () => { coachStep++; if (coachStep >= COACH.length) localStorage.setItem("sn:coached", "1"); rerender(); });
+    el.querySelector("#creek")?.addEventListener("click", () => creekHelp(s));
+    svg.querySelector("[data-creekchip]")?.addEventListener("click", () => creekHelp(s));
     el.querySelector("#event")?.addEventListener("click", () => modal(`<h2>${ev.emoji} ${esc(ev.name)}</h2><p>${esc(ev.text)}</p><p class="muted small">Each round brings an event for that round's storm. The last round has none: it's the finale.</p>`));
     el.querySelector(".pv-more")?.addEventListener("toggle", (e) => { showNumbers = e.target.open; });
     el.querySelector("#report")?.addEventListener("click", () => openReport(s, me, nm));

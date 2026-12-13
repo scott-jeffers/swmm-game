@@ -41,14 +41,16 @@ const s4 = () => G.normalize(G.newState(players(4)));
   assert.ok(r.streets.some(Boolean), "street floods");
   assert.ok(r.creekLoss > 0, "creek erodes");
 }
-{ // keeping water on the lot cuts the fee
+{ // keeping water on the lot pipes less to the street and keeps the yard drier
   const a = s4(), b = s4(); b.yards[0].imperv = 15; b.yards[0].seep = 2;
-  assert.ok(G.simulate(b, 2).yards[0].fee < G.simulate(a, 2).yards[0].fee);
+  const ra = G.simulate(a, 10).yards[0], rb = G.simulate(b, 10).yards[0];
+  assert.ok(rb.budget.piped < ra.budget.piped && rb.depth < ra.depth);
 }
-{ // a deep yard spills over the property line; a downspout moves water next door
-  const a = s4(); a.yards[0].roofTo = 1;
-  const r = G.simulate(a, 2), base = G.simulate(s4(), 2);
-  assert.ok(r.yards[1].depth > base.yards[1].depth + 0.05 && r.yards[0].depth < base.yards[0].depth - 0.05);
+{ // wet points: dry 0, soggy 1, flooded 2, house 4, +1 for a flooded street
+  assert.deepEqual([0.1, 0.4, 0.8, 1.3].map((d) => G.wetPoints(d)), [0, 1, 2, 4]);
+  assert.equal(G.wetPoints(0.4, true), 2);
+}
+{ // a deep yard spills over the property line
   const c = s4(); c.yards[0].raise = 0.3;
   assert.ok(G.simulate(c, 25).yards[0].budget.toNbr > 100, "regraded yard spills to neighbours");
 }
@@ -68,9 +70,9 @@ for (const n of [2, 3, 4]) for (const mode of ["compete", "coop"]) {
   }
   assert.equal(s.history.length, 4);
   assert.ok(s.storm.frames.length > 20 && s.storm.cap);
-  assert.ok(s.cash.every((c) => c >= 0) && s.value.every((v) => v >= 0));
+  assert.ok(s.cash.every((c) => c >= 0) && s.wet.every((v) => v >= 0));
   const st = G.standings(s);
-  results.push({ n, mode, lv: lv.join(","), worth: st.rank.map((r) => r.worth).join("/"), creek: s.creek, storms: s.history.map((h) => h.T).join(",") });
+  results.push({ n, mode, lv: lv.join(","), wet: st.rank.map((r) => r.wet).join("/"), creek: s.creek, storms: s.history.map((h) => h.T).join(",") });
 }
 console.table(results);
 
@@ -78,7 +80,7 @@ console.table(results);
 let s = G.normalize(G.newState(players(2)));
 s.hands[0] = ["leaves", "drain", "berm", "cistern"];
 assert.equal(G.play(structuredClone(s), "b0", 0, null), undefined, "leaves needs a target");
-const early = G.play(structuredClone(s), "b1", 0, s.hands[1][0] === "leaves" || s.hands[1][0] === "downspout" || s.hands[1][0] === "berm" ? 0 : null)
+const early = G.play(structuredClone(s), "b1", 0, s.hands[1][0] === "leaves" || s.hands[1][0] === "berm" ? 0 : null)
   || G.swap(structuredClone(s), "b1", 0);
 assert.ok(early && early.picks[1] && !early.picks[0], "b1 can pick before b0");
 assert.equal(G.swap(structuredClone(early), "b1", 0), undefined, "one pick a round");
@@ -93,15 +95,12 @@ r = G.swap(r, "b1", 0);
 assert.equal(r.history.length, 1, "last pick reveals and runs the storm");
 assert.equal(r.crest["0-1"], G.LINE_CREST + 0.4, "berm applied at the reveal");
 assert.ok(r.last.shown.length === 2 && r.picks.every((x) => !x) && r.hands.every((h) => h.length === 4));
-// keep cards add home value; the parcel fee falls with credits
-const y0 = G.newYard(), y1 = { ...G.newYard(), roofStore: 0.55, imperv: 25, store: 1.6, seep: 1.5 };
-assert.ok(G.parcelFee(y1) < G.parcelFee(y0) * 0.5, "green lot pays well under half the parcel fee");
 // the weather radio shows next round's storm after the reveal
 let f = G.normalize(G.newState(players(2)));
 f.hands[0] = ["forecast", "drain", "drain", "drain"];
 f = G.play(f, "b0", 0, null); f = G.swap(f, "b1", 0);
 assert.ok(f.peek[0] && !f.peek[1] && f.history.length === 1, "radio peek survives the storm");
-// petition the city bills every neighbour $1k
+// petition the city upsizes the sewer
 let c = G.normalize(G.newState(players(3)));
 c.hands[0] = ["city", "drain", "drain", "drain"];
 const c1 = G.play(structuredClone(c), "b0", 0, null);

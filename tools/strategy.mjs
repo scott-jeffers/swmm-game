@@ -24,7 +24,7 @@ export const STRATS = {
 
 /** Plays `games` compete games, rotating seats. Returns per-strategy averages, wins, and head-to-head beats. */
 export function run(n, games, lineup, opts = {}) {
-  const res = Object.fromEntries(lineup.map((l) => [l, { worth: 0, home: 0, cash: 0, wins: 0, seats: 0 }]));
+  const res = Object.fromEntries(lineup.map((l) => [l, { wet: 0, cash: 0, wins: 0, seats: 0 }]));
   const beats = {};     // beats["a>b"] = games where a's best seat finished above b's best seat
   let creek = 0;
   for (let g = 0; g < games; g++) {
@@ -34,13 +34,13 @@ export function run(n, games, lineup, opts = {}) {
     while (!s.finished) { const p = s.turn; s = JSON.parse(JSON.stringify(STRATS[lv[p]](structuredClone(s), p))); }
     const st = G.standings(s);
     creek += s.creek / games;
-    lv.forEach((l, i) => { const r = res[l]; r.worth += G.worth(s, i); r.home += s.value[i]; r.cash += s.cash[i]; r.seats++; });
+    lv.forEach((l, i) => { const r = res[l]; r.wet += s.wet[i]; r.cash += s.cash[i]; r.seats++; });
     res[lv[st.rank[0].p]].wins++;
     const best = {};
-    lv.forEach((l, i) => { best[l] = Math.max(best[l] ?? -1e9, G.worth(s, i)); });
+    lv.forEach((l, i) => { best[l] = Math.max(best[l] ?? -1e9, -(s.wet[i] + s.dsum[i] / 100)); });
     for (const a in best) for (const b in best) if (a !== b && best[a] > best[b]) beats[`${a}>${b}`] = (beats[`${a}>${b}`] || 0) + 1;
   }
-  for (const l in res) { const r = res[l]; r.worth = +(r.worth / r.seats).toFixed(1); r.home = +(r.home / r.seats).toFixed(1); r.cash = +(r.cash / r.seats).toFixed(1); }
+  for (const l in res) { const r = res[l]; r.wet = +(r.wet / r.seats).toFixed(1); r.cash = +(r.cash / r.seats).toFixed(1); }
   return { res, beats, creek: +creek.toFixed(1) };
 }
 
