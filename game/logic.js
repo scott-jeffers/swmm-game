@@ -180,7 +180,7 @@ export const CARDS = {
   pavers:   { emoji: "🧱", name: "Permeable pavers", kind: "self", how: "keep", cost: 3, w: 3,
     text: "Swap the driveway: lot impervious −15%.",
     learn: "Impervious area drives runoff. Rain on pavement runs off almost all of it; rain on lawn mostly soaks in until the soil fills up." },
-  barrels:  { emoji: "🛢️", name: "Rain barrels", kind: "self", how: "keep", cost: 1, w: 3,
+  barrels:  { emoji: "🛢️", name: "Rain barrels", kind: "self", how: "keep", cost: 1, w: 2,
     text: "Your roof holds +0.5″ before it runs off.",
     learn: "Depression storage: the first part of every storm fills barrels and puddles before anything runs off. Great for small storms, gone in big ones." },
   cistern:  { emoji: "🏺", name: "Underground cistern", kind: "self", how: "keep", cost: 4, w: 2,
@@ -218,12 +218,18 @@ export const CARDS = {
     learn: "Clogging: a pipe's capacity drops fast with its diameter (roughly D^2.67 by Manning). Half the size carries about a sixth of the flow." },
 };
 
-function drawCard(rng = Math.random) {
+function drawCard(rng = Math.random, hand = []) {
   const ids = Object.keys(CARDS);
-  let r = rng() * ids.reduce((a, id) => a + CARDS[id].w, 0);
-  for (const id of ids) { if ((r -= CARDS[id].w) < 0) return id; }
-  return ids[0];
+  const one = () => {
+    let r = rng() * ids.reduce((a, id) => a + CARDS[id].w, 0);
+    for (const id of ids) { if ((r -= CARDS[id].w) < 0) return id; }
+    return ids[0];
+  };
+  // never more than two of the same card in a hand
+  for (let k = 0; k < 8; k++) { const c = one(); if (hand.filter((x) => x === c).length < 2) return c; }
+  return ids.find((c) => hand.filter((x) => x === c).length < 2) || ids[0];
 }
+const dealHand = (rng) => { const h = []; while (h.length < HAND) h.push(drawCard(rng, h)); return h; };
 
 // ---------------------------------------------------------------- state
 export function newYard(imperv = 45) {
@@ -261,7 +267,7 @@ export function newState(players, options = {}, rng = Math.random) {
     wet: order.map(() => 0),             // wet points so far (compete score, lower is better)
     dsum: order.map(() => 0),            // sum of peak depths, the tiebreak
     creek: CREEK.start,
-    hands: order.map(() => Array.from({ length: HAND }, () => drawCard(rng))),
+    hands: order.map(() => dealHand(rng)),
     picks: order.map(() => null),
     roundAt: Date.now(),
     next: rounds === 1 ? Math.max(10, rollStorm(years, rng)) : rollStorm(years, rng),
@@ -453,7 +459,7 @@ function reveal(s, sim) {
     s.log.unshift(`${c.emoji} ${pName(s, p)} played ${c.name}${t != null ? ` on ${pName(s, t)}` : ""}${cost ? ` (−$${cost}k)` : ""}`);
   });
   s.last = { n: ++s.n, shown };
-  s.hands.forEach((h) => { while (h.length < HAND) h.push(drawCard()); });
+  s.hands.forEach((h) => { while (h.length < HAND) h.push(drawCard(Math.random, h)); });
   s.picks = s.order.map(() => null);
   s.roundAt = Date.now();
   s.turn = 0;
@@ -615,8 +621,9 @@ export function resolveStorm(s, sim = simulator, T = s.next) {
 
 /** Standings: [{p, wet, dsum}] driest first (compete), plus whether the block won (co-op: the creek). */
 export function standings(s) {
-  const rank = s.order.map((_, p) => ({ p, wet: s.wet[p], dsum: s.dsum[p] }))
-    .sort((a, b) => a.wet - b.wet || a.dsum - b.dsum);
+  // fewest inches of water wins; a tie goes to whoever spent less of their budget
+  const rank = s.order.map((_, p) => ({ p, wet: s.wet[p], dsum: s.dsum[p], cash: s.cash[p] }))
+    .sort((a, b) => a.wet - b.wet || b.cash - a.cash || a.dsum - b.dsum);
   return { rank, goal: CREEK_GOAL, blockWins: s.creek >= CREEK_GOAL };
 }
 

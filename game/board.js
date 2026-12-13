@@ -297,7 +297,9 @@ export function board(o) {
     const b = y.built || {}, PX = p.rx * sc, PY = p.ry * sc * 1.6, under = [], over = [];
     const gx = Math.min(2, b.garden || 0), GR = { rx: Math.min(PX + 3 + 2 * gx, l.x + l.w - 3 - p.cx), ry: Math.min(PY + 3 + 1.5 * gx, p.cy - l.y - 3, l.y + l.h - 3 - p.cy) };
     const TK = { x: p.cx - PX * 0.2, y: (p.cy + h.y + h.h / 2) / 2 };   // the cistern sits between the house and the low spot
-    if (b.cistern) under.push(F(i, "cistern", `<rect x="${TK.x - 16}" y="${TK.y - 8}" width="32" height="16" rx="7" class="tank"/>`));
+    if (b.cistern) under.push(F(i, "cistern", `<rect x="${TK.x - 20}" y="${TK.y - 10}" width="40" height="20" rx="4" class="tank"/>
+      <rect x="${TK.x - 17}" y="${TK.y - 2}" width="34" height="9" rx="2" class="tankwater"/>
+      ${[-12, -4, 4, 12].map((dx) => `<line x1="${TK.x + dx}" y1="${TK.y - 10}" x2="${TK.x + dx}" y2="${TK.y + 10}" class="tankrib"/>`).join("")}`));
     if (b.garden) under.push(F(i, "garden", `<ellipse cx="${p.cx}" cy="${p.cy}" rx="${GR.rx}" ry="${GR.ry}" class="mulch"/>`));
     if (b.regrade) under.push(F(i, "regrade", `<ellipse cx="${p.cx}" cy="${p.cy}" rx="${PX * 1.1}" ry="${PY * 1.1}" class="soil"/>`
       + [-6, 0, 6].map((dy) => `<line x1="${p.cx - PX}" y1="${p.cy + dy}" x2="${p.cx + PX}" y2="${p.cy + dy}" class="tread"/>`).join("")));
@@ -316,7 +318,7 @@ export function board(o) {
       <rect x="${h.x - 4}" y="${h.y - 4}" width="${h.w + 8}" height="${h.h + 8}" rx="2" class="patio"/>
       ${under.join("")}
       <ellipse cx="${p.cx}" cy="${p.cy}" rx="${p.rx * sc}" ry="${p.ry * sc * 1.6}" class="dip ${b.garden ? "planted" : ""}"/>
-      ${y.seep && !b.drywell ? `<ellipse cx="${p.cx}" cy="${p.cy}" rx="${p.rx * sc * 0.35}" ry="${p.ry * sc * 0.55}" class="gravel"/>` : ""}
+      ${y.seep && !b.drywell && !b.garden ? `<ellipse cx="${p.cx}" cy="${p.cy}" rx="${p.rx * sc * 0.35}" ry="${p.ry * sc * 0.55}" class="gravel"/>` : ""}
       ${over.join("")}
       ${F(i, "drain", `<path d="${pipe}" class="pipe ${y.drain ? "big" : ""} ${y.clogged ? "clog" : ""}" stroke-width="${pw}"/>`)}
       ${roofRun ? `<path d="${roofRun}" class="roofrun" data-roof="${i}" opacity="0"/>` : ""}
@@ -344,7 +346,7 @@ export function board(o) {
     if (b.garden) prop(p.cx, p.cy + PY, F(i, "garden", plantRing(P, p.cx, p.cy, GR.rx, GR.ry, 12 + 6 * Math.min(3, b.garden), i * 31 + 5)));
     if (b.barrels) prop(h.x + h.w + 4, h.y + h.h + 4, F(i, "barrels", Array.from({ length: Math.min(3, b.barrels + 1) }, (_, k) =>
       barrel(P, h.x + h.w + 5, h.y + h.h - 2 - k * 8, "#4d8fd6", 1.5)).reverse().join("")));
-    if (b.cistern) { const x0 = TK.x, y0 = TK.y; prop(x0, y0, F(i, "cistern", box(P, x0 - 3, y0 - 3, 6, 6, 3, "#a9b4bd", "#7e8a94", "#909ca6")
+    if (b.cistern) { const x0 = TK.x, y0 = TK.y; prop(x0, y0, F(i, "cistern", box(P, x0 - 5, y0 - 5, 10, 10, 4, "#a9b4bd", "#7e8a94", "#909ca6")
       + (() => { const q = P(x0, y0, 3); return `<line x1="${q[0]}" y1="${q[1]}" x2="${q[0]}" y2="${q[1] - 9}" class="vent"/><circle cx="${q[0]}" cy="${q[1] - 9}" r="1.6" fill="#7e8a94"/>`; })())); }
     if (b.pump) { const x0 = p.cx + PX * 0.7, y0 = (p.cy + inl.y) / 2; prop(x0, y0, F(i, "pump", box(P, x0 - 4, y0 - 3, 8, 6, 7, "#ffd34d", "#c7952a", "#e3ad3a")
       + (() => { const q = P(x0, y0, 7); return `<text x="${q[0]}" y="${q[1] - 1}" class="gi">⚡</text>`; })())); }
@@ -360,6 +362,19 @@ export function board(o) {
     // depth readout over the pond
     const dp = P(p.cx, p.cy);
     depths.push(`<text data-depth="${i}" x="${dp[0]}" y="${dp[1] + 3}" class="depth"></text>`);
+    // the yard ruler: water climbs it during the storm, and the red line is the last storm's high water = your score
+    {
+      const gx = p.cx - p.rx * 0.7, gy = p.cy - p.ry * 0.2, [GX, GY] = P(gx, gy), PPI = o.tall ? 2.2 : 1.9, H = 18 * PPI;
+      const last = !o.replaying && s.storm && s.storm.yards && s.storm.yards[i];
+      const tick = (inch, w, cls) => `<line x1="${GX - 3}" x2="${GX - 3 + w}" y1="${(GY - inch * PPI).toFixed(1)}" y2="${(GY - inch * PPI).toFixed(1)}" class="${cls}"/>`;
+      prop(gx, gy, `<g class="gauge">
+        <rect x="${GX - 3}" y="${GY - H - 2}" width="6" height="${H + 2}" rx="1.2" class="gpost"/>
+        ${[3, 6, 12, 15, 18].map((k) => tick(k, k % 6 ? 2.5 : 4.5, "gtick")).join("")}
+        ${tick(9, 9, "gspill")}
+        <rect data-gauge="${i}" data-base="${GY}" data-ppi="${PPI}" x="${GX - 2}" y="${GY}" width="4" height="0" class="gfill"/>
+        ${last && last.depth > 0.01 ? tick(Math.min(18, last.depth * 12), 10, "ghw") : ""}
+        <ellipse cx="${GX}" cy="${GY}" rx="4" ry="1.6" fill="#0002"/></g>`);
+    }
     const hill = G.hillOff(s, i);
     if (hill) { const q = P(l.x + 8, l.front === "bottom" ? l.y + 12 : l.y + l.h - 8); labels.push(`<text x="${q[0]}" y="${q[1]}" class="sign">⛰️ +${hill} ft</text>`); }
     // name chip floating over the house: who, and (compete) inches of water so far

@@ -2,6 +2,7 @@ import { startRoom, esc } from "../shared/room.js";
 import { sfx, toast, confetti, buzz, modal } from "../shared/fx.js";
 import { loadSwmm } from "../engine/swmm.js";
 import * as G from "./logic.js";
+import { VERSION } from "../shared/version.js";
 import { board, layout, lineGeom, pondOf, changes, COLORS, VW, CREEK_W, LW } from "./board.js";
 
 const RULES = `<h2>⛈️ How to play Storm Neighbors</h2>
@@ -10,7 +11,8 @@ Keep water off your lot, but every drop you send away goes somewhere.</p>
 <ul>
   <li><b>Everyone picks at once</b>: play a card or swap one. Cards are things you build: a rain garden, a bigger pipe, a berm…
     You get one stormwater budget for the whole game and it never goes up, so choose what's worth building. Tap a card to see what it does to the water.</li>
-  <li>Then a <b>storm</b> hits and you watch where the water goes.</li>
+  <li>Then the <b>storm is rolled</b>. A 2-year storm is the most likely, a 100-year storm the least. Watch where the water goes.</li>
+  <li>Every yard has a <b>ruler</b> in its low spot. Water climbs it during the storm; the red line is how deep it got.</li>
   <li><b>Compete: stay dry.</b> After each storm you score the inches of water that stood in your yard at its deepest.
     Fewest inches at the end wins.</li>
   <li><b>Co-op: save the creek.</b> The creek starts with ${G.CREEK.start} ♥. When a storm's peak flow passes the point where its banks scour,
@@ -66,6 +68,7 @@ function fullColor(r) {
 
 // ---------------------------------------------------------------- replay of the last storm
 const REPLAY_MS = 15000;
+const ROLL_MS = 2900;   // the storm roll before the rain
 let replay = null;     // { key, start, pre, done }  pre = ms spent building the picks before the rain starts
 let rerenderNow = null;
 let raf = 0;
@@ -198,6 +201,7 @@ function tick(el, s) {
   cancelAnimationFrame(raf);
   if (!replay || !s.storm) return;
   const u = Math.min(1, Math.max(0, (performance.now() - replay.start - replay.pre) / REPLAY_MS)), t = warp(s.storm, u);
+  if (u > 0 && !replay.rained) { replay.rained = true; if (rerenderNow) { rerenderNow(); return; } }   // the roll is over: show the storm's name
   const f = frameAt(s.storm, t);
   paintFrame(el, s, f, t);
   juice(el, s, f, t);
@@ -237,7 +241,9 @@ function drawPond(svg, l, d, i) {
   e.setAttribute("ry", (p.ry * 1.6 * (0.12 + 0.88 * Math.sqrt(k))).toFixed(1));
   e.setAttribute("fill", depthColor(d));
   e.setAttribute("opacity", d < 0.02 ? 0 : (0.55 + 0.4 * k).toFixed(2));
-  if (tx) tx.textContent = d >= 0.05 ? `${d.toFixed(2)} ft` : "";
+  if (tx) tx.textContent = d >= 0.04 ? `${Math.round(d * 12)}″` : "";
+  const g = svg.querySelector(`[data-gauge="${i}"]`);
+  if (g) { const inch = Math.min(18, d * 12), b = +g.dataset.base, k = +g.dataset.ppi; g.setAttribute("y", (b - inch * k).toFixed(1)); g.setAttribute("height", (inch * k).toFixed(1)); }
   const rp = svg.querySelector(`[data-ripple="${i}"]`);
   if (rp) rp.setAttribute("opacity", d >= G.DEPTH.flooded ? 1 : 0);
   const h = svg.querySelector(`[data-housewater="${i}"]`);
@@ -477,7 +483,7 @@ function fxRow(cid) {
 
 // first-game coach: three short steps on round 1
 const COACH = [
-  "This is <b>your yard</b>, outlined in your colour. Rain runs off your roof and driveway into the low spot, and a pipe carries it to the street sewer.",
+  "This is <b>your yard</b>. Rain runs off your roof and driveway into the low spot, where a <b>ruler</b> measures how deep it gets. In compete, those inches are your score: <b>fewest inches wins</b>. In co-op, protect the 🏞️ creek.",
   "Tap a card to see it <b>on the board</b> and in a quick SWMM what-if. Keep cards 🌱 hold water on your lot; send cards 🔧 push it down the pipe.",
   "Everyone picks at once. When the last pick is in, the storm hits and <b>SWMM routes every drop</b>. Watch where your water goes.",
 ];
@@ -579,7 +585,7 @@ startRoom({
   id: "storm-neighbors",
   title: "Storm Neighbors",
   emoji: "⛈️",
-  version: "1.1",
+  version: "1.2",
   minPlayers: 2,
   maxPlayers: 4,
   rules: RULES,
@@ -621,8 +627,8 @@ startRoom({
       const key = `${s.order.join()}:${s.storm.round}:${s.history.length}`;
       if (!replay || replay.key !== key) {
         const built = (s.last && s.last.shown || []).filter((x) => !x.swap).length;
-        const pre = same && built ? Math.min(5200, 1200 + built * 1000) : 0;
-        replay = { key, pre, start: same ? performance.now() : performance.now() - REPLAY_MS - pre, done: !same };
+        const build = same && built ? Math.min(5200, 1200 + built * 1000) : 0, pre = same ? build + ROLL_MS : 0;
+        replay = { key, pre, build, start: same ? performance.now() : performance.now() - REPLAY_MS - pre, done: !same };
         if (same) { sfx.roll(); buzz([20, 40, 20]); }
       }
     } else replay = null;
@@ -632,11 +638,12 @@ startRoom({
         s.last.shown.filter((x) => x.p !== me && x.target === me && G.CARDS[x.card]?.kind === "foe" && !x.fizzle)
           .forEach((x, k) => setTimeout(() => { toast(`${G.CARDS[x.card].emoji} ${nm(x.p)} ${x.card === "leaves" ? "raked leaves onto your pipe" : "aimed their downspouts at you"}!`, "pink"); sfx.zero(); }, 400 + k * 900));
       } else if (s.picks.filter(Boolean).length > prev.picks.filter(Boolean).length) sfx.card();
+      if (me >= 0 && prev.cash && s.cash[me] < prev.cash[me] - 0.01) toast(`💵 −${money(prev.cash[me] - s.cash[me])} from your budget`);
       if (myTurn && s.last?.n !== prev.last?.n) setTimeout(() => sfx.turn(), replay && !replay.done ? REPLAY_MS : 200);
       if (s.finished && !prev.finished) setTimeout(() => {
         const st = G.standings(s);
         if (s.mode === "coop") { st.blockWins ? (toast("🏘️ The block made it!", "gold"), confetti(), sfx.win()) : (toast("🌊 The block went under", "pink"), sfx.lose()); }
-        else if (playing && st.rank[0].p === me) { toast("🏆 Driest, richest house wins!", "gold"); confetti(220); sfx.win(); }
+        else if (playing && st.rank[0].p === me) { toast("🏆 You stayed driest!", "gold"); confetti(220); sfx.win(); }
         else { toast(`🏆 ${nm(st.rank[0].p)} wins`, "gold"); }
       }, REPLAY_MS);
     }
@@ -690,10 +697,23 @@ startRoom({
     if (s.storm && !legacy) {
       const st = G.storm(s.storm.T);
       stormBar = `<button class="hud-storm" id="report" aria-label="Open the storm report">
-          <span class="hud-name">⛈️ <b>${esc(st.name)}</b> <span class="muted">${st.depth}″</span></span>
+          <span class="hud-name">${replaying && performance.now() - replay.start < replay.pre ? "🎲 <b>Rolling…</b>" : `⛈️ <b>${esc(st.name)}</b> <span class="muted">${st.depth}″</span>`}</span>
           ${spark(s, me)}<span class="sn-clock"></span>${replaying ? "" : `<span class="hud-more">Report</span>`}</button>`;
       if (replaying) {
         overlay += `<button class="sn-skip" id="skip">⏭ Skip</button>`;
+        // the storm roll: a die weighted by the odds, 2-year most likely, 100-year least
+        const since = performance.now() - replay.start;
+        if (since < replay.pre) {
+          const odds = G.stormOdds(s.years).filter((o) => o.p > 0.004), fl = odds.map((o) => Math.max(o.p, 0.09)), tot = fl.reduce((a, b) => a + b, 0);
+          const hit = odds.findIndex((o) => o.T === s.storm.T), before = fl.slice(0, Math.max(0, hit)).reduce((a, b) => a + b, 0);
+          const end = hit < 0 ? 50 : ((before + fl[hit] / 2) / tot) * 100, d = Math.round(replay.build - since);
+          const shade = (T) => ["#9fd3f0", "#79bde8", "#4f9fd9", "#2f7dc2", "#245fa3", "#1d4580", "#172f5c"][Math.min(6, G.STORMS.findIndex((x) => x.T === T))];
+          overlay += `<div class="sn-roll" style="animation-delay:${d}ms" aria-live="polite">
+            <div class="rl-title">🎲 Rolling the storm <span class="rl-unit">(years)</span></div>
+            <div class="rl-strip">${odds.map((o, k) => `<span class="rl-seg" style="--f:${fl[k]};--c:${shade(o.T)};${k === hit ? `animation-delay:${d + 2100}ms` : ""}" ${k === hit ? "data-hit" : ""}><b>${o.T}</b><i>${Math.round(o.p * 100)}%</i></span>`).join("")}
+              <span class="rl-drop" style="--end:${end.toFixed(1)}%;animation-delay:${d}ms">💧</span></div>
+            <div class="rl-result" style="animation-delay:${d + 2150}ms">${esc(st.name)}: ${st.depth}″ of rain</div></div>`;
+        }
       } else if (!selCard || wide) {
         const l = lessonLines(s, me)[0];
         if (l && wide) overlay += `<button class="sn-caption" id="report2"><span>${l}</span><b>Storm report</b></button>`;
@@ -703,21 +723,22 @@ startRoom({
     // ---------- status ----------
     const stNow = G.standings(sv), place = playing ? stNow.rank.findIndex((r) => r.p === me) + 1 : 0;
     const ord = (k) => ["1st", "2nd", "3rd", "4th"][k - 1];
-    let status, sub = `Round ${Math.min(s.round, s.rounds)} of ${s.rounds}`;
+    let status, sub = `Round ${Math.min(s.round, s.rounds)}/${s.rounds}`;
     if (s.mode === "coop") sub += ` · 🏞️ creek ♥ ${sv.creek}/${G.CREEK.start}, need ${G.CREEK_GOAL}`;
     else if (playing) {
       const w = sv.wet[me], tied = stNow.rank.filter((r) => r.wet === w).length;
       const firstTie = stNow.rank.findIndex((r) => r.wet === w) + 1;
-      sub += ` · 📏 ${w} in of water, ${tied > 1 ? `tied ${ord(firstTie)}` : ord(place)}`;
+      sub += ` · 📏 ${w}″, ${tied > 1 ? `tied ${ord(firstTie)}` : ord(place)}`;
     }
-    if (playing) sub += ` · 💵 ${money(s.cash[me])} left`;
+    if (playing) { const tot = G.budgetFor(s.rounds), pct = Math.max(0, Math.min(100, (s.cash[me] / tot) * 100));
+      sub += ` · <span class="sn-budget" title="Budget left"><i style="width:${pct.toFixed(0)}%"></i></span>${money(s.cash[me])}`; }
     if (s.finished) {
       const st = G.standings(s);
       status = s.mode === "coop"
         ? (st.blockWins ? `🏞️ The creek made it with ♥ ${s.creek}/${G.CREEK.start}!` : `🌊 The creek is down to ♥ ${s.creek}. The block needed ${G.CREEK_GOAL}.`)
         : `🏆 ${nm(st.rank[0].p)} stayed driest: ${st.rank[0].wet} in of water`;
     } else if (replaying) status = "⛈️ Storm!";
-    else if (myTurn) status = selCard ? (needsTarget ? "Tap a glowing yard" : "Play it?") : "Pick a card";
+    else if (myTurn) status = selCard ? (needsTarget ? "Tap a glowing yard" : "Play it?") : s.mode === "coop" ? "Pick a card to protect the creek" : "Pick a card to keep your yard dry";
     else if (myPick) status = `✓ Waiting for ${waitingOn.map(nm).join(", ")}`;
     else status = `Waiting for ${waitingOn.map(nm).join(", ")}…`;
 
@@ -886,3 +907,19 @@ startRoom({
     el.querySelector("#lobby")?.addEventListener("click", () => ctx.backToLobby());
   },
 });
+
+// ---------------------------------------------------------------- stale copies
+// Browsers and the Pages CDN cache the game for a few minutes; check for a newer version and offer a reload.
+async function checkVersion() {
+  try {
+    const r = await fetch(new URL("../shared/version.js", import.meta.url).href + "?t=" + Date.now(), { cache: "no-store" });
+    const v = (await r.text()).match(/VERSION = "([^"]+)"/);
+    if (v && v[1] !== VERSION && !document.querySelector(".sn-update")) {
+      const b = document.createElement("button");
+      b.className = "sn-update"; b.textContent = `New version ${v[1]} is ready. Tap to reload.`;
+      b.onclick = () => location.reload();
+      document.body.appendChild(b);
+    }
+  } catch (e) { /* offline: keep playing */ }
+}
+checkVersion(); setInterval(checkVersion, 5 * 60 * 1000);

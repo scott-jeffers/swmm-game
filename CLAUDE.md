@@ -35,6 +35,10 @@ and stores compact replay frames (layout in `frameIndex(n)`) and pipe capacities
   earth berm bank, leaf heap on the target's pipe, curb trees and a green strip for green streets, orange trunk sewer after
   the city card; `FM` marks off-lot builds). Revealed picks grow in one after another (`o.build`, `.grow`) and glow in the player's colour until the
   next reveal (`o.recent`, `.newbuild`). A card preview grows its feature in too.
+- v1.2: each storm is rolled on screen (`.sn-roll`, `ROLL_MS`) from `stormOdds`, after the builds grow in. Every yard has a ruler
+  (`data-gauge`) that fills during the storm; the red line is the last storm's high water, which is the score. Depths show in inches.
+  The budget is a bar that drains; ties go to whoever has more budget left. Hands never hold more than two of a card.
+  `checkVersion` offers a reload when a newer `shared/version.js` is live.
 - Downspout and code enforcement cards were removed (downspouts felt overpowered and made no sense). `normalize` drops unknown cards.
 - The storm replay is ~15 s with a time warp (`warp`) that slows down while it's raining and yards are wet.
 - Keep text short. The storm report is one creek gauge, one table (deepest, score, where the rain went) and folded charts.
