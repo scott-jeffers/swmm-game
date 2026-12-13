@@ -46,6 +46,9 @@ export const sfx = {
   lose: () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.3, "sawtooth", 0.06, i * 0.16)),
   big: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.18, "square", 0.07, i * 0.07)),
   turn: () => { tone(880, 0.08, "sine", 0.1); tone(1175, 0.12, "sine", 0.1, 0.09); },
+  // Storm Neighbors: a rolling thunderclap, and a splash when water reaches a house
+  thunder: (k = 1) => { noise(0.9, 0.5 * k, 0, 120); noise(0.6, 0.35 * k, 0.15, 80); noise(1.2, 0.25 * k, 0.35, 60); },
+  splash: () => { noise(0.25, 0.3, 0, 900); tone(330, 0.15, "sine", 0.06, 0.02); },
 };
 
 export const buzz = (ms = 15) => { try { navigator.vibrate && navigator.vibrate(ms); } catch {} };

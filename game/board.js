@@ -38,6 +38,43 @@ export const inletOf = (L, l, i) => {
   return { x: l.x + l.w * 0.8, y: l.front === "bottom" ? st.y + 6 : st.y + st.h - 6 };
 };
 const sewerY = (st) => st.y + st.h / 2 + 6;
+/** Pond ellipse radii at depth d (plan units), shared by the replay and the ghost ring. */
+export function pondSize(l, d) {
+  const p = pondOf(l), k = Math.min(1, Math.max(0, d) / G.DEPTH.max), f = 0.12 + 0.88 * Math.sqrt(k);
+  return { rx: p.rx * f, ry: p.ry * 1.6 * f };
+}
+const pipePath = (L, l, i) => { const p = pondOf(l), inl = inletOf(L, l, i); return { p, inl, d: `M${p.cx + p.rx * 0.6} ${p.cy} L${inl.x} ${p.cy} L${inl.x} ${inl.y}` }; };
+/** Where on the board a card does its work (plan units): {x, y} for player p, target t. */
+export function spot(L, n, card, p, t) {
+  const l = L.lots[p], h = houseOf(l), pd = pondOf(l);
+  switch (card) {
+    case "garden": case "drywell": case "cistern": case "regrade": return { x: pd.cx, y: pd.cy };
+    case "pavers": return { x: h.x + h.w * 0.4, y: l.front === "bottom" ? h.y + h.h + 14 : h.y - 14 };
+    case "drain": case "pump": { const inl = inletOf(L, l, p); return { x: inl.x, y: (pd.cy + inl.y) / 2 }; }
+    case "berm": { const g = lineGeom(L, p, t); return { x: (g.x1 + g.x2) / 2, y: (g.y1 + g.y2) / 2 }; }
+    case "leaves": { const inl = inletOf(L, L.lots[t], t); return { x: inl.x, y: (pondOf(L.lots[t]).cy + inl.y) / 2 }; }
+    case "downspout": { const q = pondOf(L.lots[t]); return { x: q.cx, y: q.cy }; }
+    case "city": case "greenst": { const st = streetFor(L, p); return { x: card === "city" ? LW * 0.5 : 30, y: st.y + st.h / 2 }; }
+    default: return { x: h.x + h.w / 2, y: h.y + h.h / 2 };
+  }
+}
+/** Plain words for what changed between two states, for the card preview label. */
+export function changes(a, b, p) {
+  const out = [], y = a.yards[p], z = b.yards[p];
+  if (z.imperv !== y.imperv) out.push(`paved ${y.imperv}% → ${z.imperv}%`);
+  if (z.store !== y.store) out.push(`holds +${Math.round((z.store / y.store - 1) * 100)}%`);
+  if (z.seep !== y.seep) out.push(`soaks +${+(z.seep - y.seep).toFixed(1)} in/hr`);
+  if (z.roofStore !== y.roofStore) out.push(`roof holds +${+(z.roofStore - y.roofStore).toFixed(1)}″`);
+  if (z.drain !== y.drain) out.push(`pipe ${G.PIPE_SIZES[y.drain]}″ → ${G.PIPE_SIZES[z.drain]}″`);
+  if (z.pumps !== y.pumps) out.push(`pump +0.3 cfs`);
+  if (z.raise !== y.raise) out.push(`low spot filled ${z.raise} ft`);
+  if (b.sewer !== a.sewer) out.push(`sewer ${G.SEWER_SIZES[a.sewer]}″ → ${G.SEWER_SIZES[b.sewer]}″`);
+  (b.uphill || []).forEach((u, k) => { if (u !== a.uphill[k]) out.push(`uphill paved ${a.uphill[k]}% → ${u}%`); });
+  Object.keys(b.crest).forEach((k) => { if (b.crest[k] !== a.crest[k]) out.push(`line ${a.crest[k]} → ${b.crest[k]} ft`); });
+  b.yards.forEach((o, i) => { if (o.clogged && !a.yards[i].clogged) out.push("pipe 60% for a storm"); });
+  if (z.roofTo !== y.roofTo && z.roofTo >= 0) out.push("roof + drive go next door");
+  return out.slice(0, 3).join(" · ");
+}
 
 /** Projection: plan (x, y) and height z → screen, a tilted three-quarter view. Landscape: the street runs
  *  across the screen. Portrait (phones): the block is turned so the street runs down the screen and the board
@@ -146,8 +183,11 @@ export function board(o) {
     st.lots.forEach((i, j) => {
       const a = inlets[j], to = j < st.lots.length - 1 ? inlets[j + 1].x : LW + CREEK_W / 2;
       const m = segs.find((x) => x.id === `M${i}`), sw = 3 + (G.sewerSize(s, m) - 12) / 4;
-      ground.push(`<line x1="${a.x}" y1="${sy}" x2="${to}" y2="${sy}" class="sewer" stroke-width="${sw}"/>
-        <line x1="${a.x}" y1="${sy}" x2="${to}" y2="${sy}" class="sewerflow" data-sewer="${m.id}" stroke-width="${sw}" opacity="0.25"/>
+      const l = L.lots[i], gy = l.front === "bottom" ? st.y + 3 : st.y + st.h - 3;
+      ground.push(`<rect data-gutter="${i}" data-gy="${gy}" x="${l.x + 4}" y="${gy}" width="${a.x - l.x - 4}" height="0" class="gutter" data-top="${l.front === "bottom" ? 1 : 0}" opacity="0"/>
+        <line x1="${a.x}" y1="${sy}" x2="${to}" y2="${sy}" class="sewer" stroke-width="${sw}"/>
+        <line x1="${a.x}" y1="${sy}" x2="${to}" y2="${sy}" class="sewerflow" data-sewer="${m.id}" data-w="${sw}" stroke-width="${sw}" opacity="0"/>
+        <line x1="${a.x}" y1="${sy}" x2="${to}" y2="${sy}" class="drops" data-sewerdrop="${m.id}" opacity="0"/>
         <line x1="${a.x}" y1="${a.y}" x2="${a.x}" y2="${sy}" class="riser"/>
         <rect x="${a.x - 6}" y="${a.y - 3}" width="12" height="6" class="grate"/>
         <ellipse data-street="${i}" cx="${a.x}" cy="${a.y}" rx="8" ry="3" class="streetwater" opacity="0"/>`);
@@ -159,7 +199,13 @@ export function board(o) {
       }
     });
     const up = P(6, st.y + st.h / 2);
-    labels.push(`<text x="${up[0]}" y="${up[1] - 6}" class="sign">⬅ uphill${modelView ? ` U${k}` : ""}</text>`);
+    labels.push(`<text x="${up[0]}" y="${up[1] - 6}" class="sign">⬅ uphill · ${s.uphill ? s.uphill[k] : 50}% paved${modelView ? ` U${k}` : ""}</text>`);
+    // green street: street trees in the curb strip, one row per project
+    const greens = Math.round((G.scene(s).upImperv - (s.uphill ? s.uphill[k] : G.scene(s).upImperv)) / 15);
+    for (let g = 0; g < greens * 4; g++) {
+      const tx = 16 + g * (LW - 30) / Math.max(1, greens * 4 - 1), ty = st.y > 0 ? st.y - 5 : st.y + st.h + 5;
+      prop(tx, ty, tree(P, tx, ty, 0.55, 1));
+    }
     // a parked car for scale
     const cx = 40 + 70 * k, cy = st.y + st.h * 0.3;
     const cp = P(cx, cy);
@@ -170,7 +216,8 @@ export function board(o) {
 
   // ---- creek
   ground.push(`<rect x="${LW}" y="0" width="${CREEK_W}" height="${L.H}" class="bank"/>
-    <rect x="${LW + 12}" y="0" width="10" height="${L.H}" class="creekwater" fill="#5bb7e8"/>`);
+    <rect x="${LW + 12}" y="0" width="10" height="${L.H}" class="creekwater" fill="#5bb7e8"/>
+    <line x1="${LW + CREEK_W / 2}" y1="0" x2="${LW + CREEK_W / 2}" y2="${L.H}" class="creekflow" opacity="0"/>`);
   const rk = rng(7);
   for (let k = 0; k < 6; k++) {
     const y = 20 + k * (L.H - 40) / 5 + rk() * 10, x = LW + (k % 2 ? 6 : CREEK_W - 6);
@@ -183,26 +230,35 @@ export function board(o) {
     <text x="${ct[0]}" y="${ct[1] - 15}">🏞️ creek</text><text x="${ct[0]}" y="${ct[1] - 5}" class="hp">${"♥".repeat(Math.ceil(s.creek / 2)) || "—"}</text></g>`);
   const cb = P(LW + CREEK_W / 2, L.H - 4);
   labels.push(`<text x="${cb[0] + 6}" y="${cb[1] + 4}" class="creeklbl"></text>`);
+  const cs = P(LW + CREEK_W / 2, L.H * 0.45);
+  labels.push(`<g class="scour" opacity="0"><rect x="${cs[0] - 4}" y="${cs[1] - 12}" width="74" height="16" rx="8"/><text x="${cs[0] + 33}" y="${cs[1] - 1}">⚠️ scouring</text></g>`);
   if (modelView) labels.push(`<text x="${P(LW + CREEK_W / 2, L.H / 2)[0] + 8}" y="${P(LW + CREEK_W / 2, L.H / 2)[1]}" class="mdl">O</text>`);
 
   // ---- lots
   s.order.forEach((uid, i) => {
     const l = L.lots[i], y = s.yards[i], h = houseOf(l), p = pondOf(l), inl = inletOf(L, l, i);
     const tg = o.targetable(i);
-    const dw = Math.max(4, (h.w * 0.5) * (y.imperv / 45));
+    const dw = Math.max(4, (h.w * 0.5) * (y.imperv / G.baseImperv(s)));
     const drY = l.front === "bottom" ? h.y + h.h : l.y, drH = l.front === "bottom" ? l.y + l.h - (h.y + h.h) : h.y - l.y;
-    const pipe = `M${p.cx + p.rx * 0.6} ${p.cy} L${inl.x} ${p.cy} L${inl.x} ${inl.y}`;
+    const pipe = pipePath(L, l, i).d;
+    const roofX = h.x + h.w, roofY = l.front === "bottom" ? h.y : h.y + h.h;
+    const roofRun = y.roofTo >= 0 ? "" : `M${roofX} ${roofY} Q${roofX + 6} ${(roofY + p.cy) / 2} ${p.cx - p.rx * 0.3} ${p.cy}`;
+    const gd = o.ghost && o.ghost[i] != null ? pondSize(l, o.ghost[i]) : null;
     const pw = 1.5 + y.drain * 1.1, sc = Math.min(1.25, Math.sqrt(y.store));
-    ground.push(`<g class="sn-lot ${tg ? "tgt" : ""} ${i === me ? "mine" : ""}" data-lot="${i}">
+    ground.push(`<g class="sn-lot ${tg ? "tgt" : ""} ${i === me ? "mine" : ""} ${o.preview && o.preview.p === i ? "pv" : ""}" data-lot="${i}" tabindex="0" role="button" aria-label="${esc(nm(i))}'s house: home $${Math.round(s.value[i])}k, savings $${Math.round(s.cash[i])}k${tg ? ". Tap to target" : ""}">
       <rect x="${l.x + 1}" y="${l.y + 1}" width="${l.w - 2}" height="${l.h - 2}" rx="4" class="grass ${y.raise ? "raised" : ""}"/>
       <rect x="${l.x + 3}" y="${l.y + 3}" width="${l.w - 6}" height="${l.h - 6}" rx="3" class="lotline" style="stroke:${COLORS[i]}"/>
-      <rect x="${h.x + h.w * 0.3}" y="${drY}" width="${dw}" height="${drH}" class="pave ${y.imperv < 45 ? "pavers" : ""}"/>
+      <rect x="${h.x + h.w * 0.3}" y="${drY}" width="${dw}" height="${drH}" class="pave ${y.imperv < G.baseImperv(s) ? "pavers" : ""}"/>
       <rect x="${h.x - 4}" y="${h.y - 4}" width="${h.w + 8}" height="${h.h + 8}" rx="2" class="patio"/>
       <ellipse cx="${p.cx}" cy="${p.cy}" rx="${p.rx * sc}" ry="${p.ry * sc * 1.6}" class="dip"/>
       ${y.seep ? `<ellipse cx="${p.cx}" cy="${p.cy}" rx="${p.rx * sc * 0.35}" ry="${p.ry * sc * 0.55}" class="gravel"/>` : ""}
       <path d="${pipe}" class="pipe ${y.clogged ? "clog" : ""}" stroke-width="${pw}"/>
-      <path d="${pipe}" class="pipeflow" data-pipeflow="${i}" stroke-width="${pw}" opacity="0"/>
+      ${roofRun ? `<path d="${roofRun}" class="roofrun" data-roof="${i}" opacity="0"/>` : ""}
+      <path d="${pipe}" class="pipeflow" data-pipeflow="${i}" data-w="${pw}" stroke-width="${pw}" opacity="0"/>
+      <path d="${pipe}" class="drops" data-pipedrop="${i}" opacity="0"/>
       <ellipse data-pond="${i}" cx="${p.cx}" cy="${p.cy}" rx="0" ry="0" class="water" opacity="0"/>
+      <ellipse data-ripple="${i}" cx="${p.cx}" cy="${p.cy}" rx="${p.rx * 0.5}" ry="${p.ry * 0.8}" class="ripple" opacity="0"/>
+      ${gd ? `<ellipse cx="${p.cx}" cy="${p.cy}" rx="${gd.rx.toFixed(1)}" ry="${gd.ry.toFixed(1)}" class="ghostpond"/>` : ""}
       ${tg ? `<rect x="${l.x + 4}" y="${l.y + 4}" width="${l.w - 8}" height="${l.h - 8}" rx="4" class="tgtring"/>` : ""}
     </g>`);
     // house
@@ -219,7 +275,7 @@ export function board(o) {
     }
     spots.forEach(([x, yy], k) => prop(x, yy, k < 2 ? tree(P, x, yy, 0.9 + r() * 0.3, (i + k) % 3) : bush(P, x, yy, 1 + r() * 0.4)));
     // what the cards built
-    const gardens = Math.min(4, Math.round((45 - y.imperv) / 10));
+    const gardens = Math.min(4, Math.round((G.baseImperv(s) - y.imperv) / 10));
     if (gardens > 0) prop(p.cx - p.rx * 0.9, p.cy + p.ry, flowers(P, p.cx - p.rx * 0.9, p.cy + p.ry * 1.2, 6 + gardens * 3));
     if (y.roofStore > 0.06 && y.roofN < 0.05) prop(h.x + h.w + 3, h.y + h.h + 3, barrel(P, h.x + h.w + 4, h.y + h.h + 2));
     if (y.store > 1) prop(p.cx + p.rx, p.cy - p.ry, barrel(P, p.cx + p.rx * 0.9, p.cy - p.ry * 1.2, "#8a7f72"));
@@ -228,17 +284,20 @@ export function board(o) {
     // depth readout over the pond
     const dp = P(p.cx, p.cy);
     depths.push(`<text data-depth="${i}" x="${dp[0]}" y="${dp[1] + 3}" class="depth"></text>`);
+    const hill = G.hillOff(s, i);
+    if (hill) { const q = P(l.x + 8, l.front === "bottom" ? l.y + 12 : l.y + l.h - 8); labels.push(`<text x="${q[0]}" y="${q[1]}" class="sign">⛰️ +${hill} ft</text>`); }
     // name chip floating over the house: who, home value, savings, what they've built
     const turn = !s.finished && !s.picks[i];          // still picking this round
     const top = P(h.x + h.w / 2, h.y + h.h / 2, 44);
-    const bd = o.badges(y).filter(Boolean).join("  ");
+    const K = o.tall ? 1.3 : 1;                         // phones: bigger chips, details live in the house sheet
+    const bd = o.tall ? "" : o.badges(y).filter(Boolean).join("  ");
     const label = `${s.finished ? "" : turn ? "🤔 " : "✓ "}${nm(i)}`;
-    const wch = Math.min(170, Math.max(84, 16 + label.length * 5.8 + 50 + (hit(i) ? 34 : 0), bd ? 16 + bd.length * 5.2 : 0));
-    const ch = bd ? 28 : 17, cx0 = top[0] - wch / 2, cy0 = top[1] - ch;
-    labels.push(`<g class="chip who ${turn ? "turn" : ""} ${online[uid] === false ? "off" : ""}">
+    const wch = K * Math.min(170, Math.max(84, 16 + label.length * 5.8 + 50 + (hit(i) ? 34 : 0), bd ? 16 + bd.length * 5.2 : 0));
+    const ch = (bd ? 28 : 17) * K, cx0 = top[0] - wch / 2, cy0 = top[1] - ch;
+    labels.push(`<g class="chip who ${turn ? "turn" : ""} ${online[uid] === false ? "off" : ""}" data-chip="${i}" style="font-size:${10 * K}px">
       <rect x="${cx0}" y="${cy0}" width="${wch}" height="${ch}" rx="5"/>
       <rect x="${cx0}" y="${cy0 + 3}" width="3.5" height="${ch - 6}" rx="1.5" fill="${COLORS[i]}"/>
-      <text x="${cx0 + 8}" y="${cy0 + 12}" class="nm">${label} <tspan class="val">🏠${Math.round(s.value[i])}</tspan> <tspan class="cash">💵${Math.round(s.cash[i])}</tspan>${hit(i)}</text>
+      <text x="${cx0 + 8}" y="${cy0 + 12 * K}" class="nm">${label} <tspan class="val">🏠${Math.round(s.value[i])}</tspan> <tspan class="cash">💵${Math.round(s.cash[i])}</tspan>${hit(i)}</text>
       ${bd ? `<text x="${cx0 + 8}" y="${cy0 + 23.5}" class="bdg">${esc(bd)}</text>` : ""}
       <polygon points="${top[0] - 4},${top[1]} ${top[0] + 4},${top[1]} ${top[0]},${top[1] + 4}" class="tail"/>
     </g>`);
@@ -257,7 +316,7 @@ export function board(o) {
     const g = lineGeom(L, a, b), c = s.crest[G.lineKey(a, b)];
     const lift = Math.round((c - G.LINE_CREST) * 10) / 10;
     prop((g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2, fence(P, g, lift));
-    ground.push(`<g data-flow="${a}-${b}" opacity="0"><polygon points="-14,-10 14,0 -14,10" class="flow"/></g>`);
+    ground.push(`<g data-flow="${a}-${b}" opacity="0"><g class="chevs">${[-18, -4, 10].map((x) => `<polyline points="${x - 7},-11 ${x + 4},0 ${x - 7},11" class="flow"/>`).join("")}</g></g>`);
     if (lift > 0) { const q = P((g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2, 6 + lift * 12); labels.push(`<text x="${q[0]}" y="${q[1] - 4}" class="berm">⛰️+${lift}′</text>`); }
     if (modelView) { const q = P((g.x1 + g.x2) / 2 + (g.dx ? 0 : 30), (g.y1 + g.y2) / 2 + (g.dx ? 40 : 0)); labels.push(`<text x="${q[0]}" y="${q[1]}" class="mdl mid">W${a}_${b} ${c.toFixed(2)}′</text>`); }
   });
@@ -266,12 +325,38 @@ export function board(o) {
     if (y.roofTo < 0) return;
     const h = houseOf(L.lots[i]), p = pondOf(L.lots[y.roofTo]);
     const a = P(h.x + h.w / 2, h.y + h.h / 2, 26), b = P(p.cx, p.cy), m = [(a[0] + b[0]) / 2, Math.min(a[1], b[1]) - 40];
-    labels.push(`<path d="M${pt(a)} Q${pt(m)} ${pt(b)}" class="spout"/><text x="${m[0]}" y="${m[1] + 18}" class="spoutlbl">😈</text>`);
+    labels.push(`<path d="M${pt(a)} Q${pt(m)} ${pt(b)}" class="spout"/><path d="M${pt(a)} Q${pt(m)} ${pt(b)}" class="spoutwater" data-roof="${i}" opacity="0"/><text x="${m[0]}" y="${m[1] + 18}" class="spoutlbl">😈</text>`);
+  });
+
+  // ---- the card you're looking at, drawn where it works (the state passed in already has it applied)
+  const fx = [];
+  if (o.preview) {
+    const { card, p: pp, target, text } = o.preview, c = G.CARDS[card], q = o.preview.targets ? (() => { const hh = houseOf(L.lots[pp]); return { x: hh.x + hh.w / 2, y: hh.y }; })() : spot(L, n, card, pp, target), sp = P(q.x, q.y);
+    if (o.preview.targets) o.preview.targets.forEach((tt) => {
+      const hh = houseOf(L.lots[pp]), a = P(hh.x + hh.w / 2, hh.y + hh.h / 2, 26), z = spot(L, n, card, pp, tt), e = P(z.x, z.y);
+      const m = [(a[0] + e[0]) / 2, Math.min(a[1], e[1]) - 34];
+      fx.push(`<path d="M${pt(a)} Q${pt(m)} ${pt(e)}" class="pv-arc"/>`);
+    });
+    fx.push(`<g class="pv-spot"><ellipse cx="${sp[0]}" cy="${sp[1]}" rx="22" ry="11" class="pv-ring"/>
+      <g class="pv-tag"><rect x="${sp[0] - 4 - (text.length * 2.9 + 14)}" y="${sp[1] - 40}" width="${text.length * 5.8 + 36}" height="20" rx="10"/>
+      <text x="${sp[0] + 4}" y="${sp[1] - 26}">${c.emoji} ${esc(text)}</text></g></g>`);
+  }
+  // ---- picks flipping over: each one pops in where it works, one player after another; nasty cards fly over
+  (o.build || []).forEach((x, k) => {
+    if (x.swap || !G.CARDS[x.card]) return;
+    const c = G.CARDS[x.card], q = spot(L, n, x.card, x.p, x.target), sp = P(q.x, q.y), d = (k * 0.7).toFixed(1);
+    if (c.kind === "foe") {
+      const hh = houseOf(L.lots[x.p]), a = P(hh.x + hh.w / 2, hh.y + hh.h / 2, 26), m = [(a[0] + sp[0]) / 2, Math.min(a[1], sp[1]) - 40];
+      fx.push(`<text class="fly" style="offset-path:path('M${pt(a)} Q${pt(m)} ${pt(sp)}');animation-delay:${d}s">${c.emoji}</text>`);
+    }
+    fx.push(`<g class="build ${x.fizzle ? "fizzle" : ""}" style="animation-delay:${(+d + (c.kind === "foe" ? 0.6 : 0)).toFixed(1)}s">
+      <ellipse cx="${sp[0]}" cy="${sp[1]}" rx="18" ry="9" class="burst" stroke="${COLORS[x.p]}"/>
+      <text x="${sp[0]}" y="${sp[1] - 14}" class="buildlbl">${c.emoji} ${esc(c.name)}${x.fizzle ? " ✗" : ""}</text></g>`);
   });
 
   props.sort((x, y) => x.d - y.d);
   return {
     viewBox: `0 0 ${pr.W.toFixed(0)} ${pr.H.toFixed(0)}`,
-    svg: `${slab}<g class="ground" transform="${pr.matrix}">${ground.join("")}</g>${props.map((x) => x.svg).join("")}${labels.join("")}${depths.join("")}`,
+    svg: `${slab}<g class="ground" transform="${pr.matrix}">${ground.join("")}</g>${props.map((x) => x.svg).join("")}${labels.join("")}${depths.join("")}${fx.join("")}`,
   };
 }

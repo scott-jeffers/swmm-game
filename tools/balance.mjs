@@ -3,6 +3,7 @@ import { loadSwmm } from "../engine/swmm.js";
 import * as G from "../game/logic.js";
 const swmm = await loadSwmm(new URL("../engine/swmm5.wasm", import.meta.url));
 G.setSimulator(swmm.run);
+G.setGhosts(false);       // skip the "without your cards" runs: faster, same results
 const games = +(process.argv[2] || 6), n = +(process.argv[3] || 4);
 const tally = {};
 const plays = {};
@@ -16,7 +17,7 @@ for (const mode of ["compete", "coop"]) for (const lineup of [["easy"], ["medium
     while (!s.finished) {
       const p = s.turn;
       const next = G.botMove(structuredClone(s), s.order[p], lv[p]);
-      if (next.last && next.last.card) plays[next.last.card] = (plays[next.last.card] || 0) + 1;
+      if (next.last && next.last.shown && next.last.n !== (s.last && s.last.n)) next.last.shown.forEach((x) => { if (x.card) plays[x.card] = (plays[x.card] || 0) + 1; });
       s = JSON.parse(JSON.stringify(next));
     }
     const st = G.standings(s);
