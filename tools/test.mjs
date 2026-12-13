@@ -47,8 +47,8 @@ const s4 = () => G.normalize(G.newState(players(4)));
   assert.ok(rb.budget.piped < ra.budget.piped && rb.depth < ra.depth);
 }
 { // wet points: dry 0, soggy 1, flooded 2, house 4, +1 for a flooded street
-  assert.deepEqual([0.1, 0.4, 0.8, 1.3].map((d) => G.wetPoints(d)), [0, 1, 2, 4]);
-  assert.equal(G.wetPoints(0.4, true), 2);
+  assert.deepEqual([0.1, 0.4, 0.8, 1.3].map((d) => G.wetPoints(d)), [1, 5, 10, 16]);
+  assert.equal(G.wetPoints(0), 0);
 }
 { // a deep yard spills over the property line
   const c = s4(); c.yards[0].raise = 0.3;
@@ -130,7 +130,7 @@ assert.equal(G.timeOut(tm, ["b1"]), undefined, "no double time-out");
   assert.equal(G.cardCost(g, "garden"), 2, "green grant takes $1k off keep cards");
   assert.equal(G.cardCost(g, "drain"), 2, "but not send cards");
 }
-// flood guess pays $1k; ghost depth shows the yard without its cards; the last storm is the finale
+// a right flood guess is counted; ghost depth shows the yard without its cards; the last storm is the finale
 {
   let s = G.normalize(G.newState(players(2), { rounds: 6 }));
   s.yards[0].store = 2.2; s.yards[0].seep = 3; s.next = 25;

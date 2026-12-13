@@ -21,14 +21,20 @@ Static site, no build step for the game, Firebase Realtime Database for lobbies.
 Everyone picks at once: a card (costs savings, changes the SWMM model) or a swap, face down in `s.picks`. When the last seat
 picks, `reveal` applies them in seat order and `resolveStorm`
 calls `simulate`: builds the .inp, runs SWMM synchronously inside the Firebase transaction (deterministic, ~20 ms),
-scores each yard in wet points (`wetPoints`: soggy 1, flooded 2, water in the house 4, +1 if your street floods) and takes
-creek hearts when the creek peak passes `creekErode(n)`. Everyone gets `INCOME` each round,
+scores each yard in inches of standing water at its deepest (`wetPoints`, stored in `s.wet`) and takes
+creek hearts when the creek peak passes `creekErode(n)`. There is no income: the budget (`budgetFor(rounds)`) only goes down,
 and stores compact replay frames (layout in `frameIndex(n)`) and pipe capacities in `s.storm`.
 
 ## v1.0 scoring (Scott's rules)
 - Compete: the driest player wins (fewest `s.wet`, ties by total depth `s.dsum`). Co-op: the score is creek health; the block wins
   with `s.creek >= CREEK_GOAL` hearts.
-- Money is only a card budget. No fees, bills, home value or disaster aid. A card's text and preview talk about its water effect.
+- Money is one budget for the whole game ($2.5k a round, all up front) that never goes up. No fees, bills, home value, aid or
+  guess payouts. A card's text and preview talk about its water effect.
+- Builds must be easy to see: each `self` card is counted in `y.built` and drawn as its own feature (mulch bed and flower ring,
+  brick pavers, blue barrels, cistern hatch, stone dry well, yellow pump box, orange bigger pipe, green roof plants, soil fill,
+  earth berm bank, leaf heap on the target's pipe, curb trees and a green strip for green streets, orange trunk sewer after
+  the city card; `FM` marks off-lot builds). Revealed picks grow in one after another (`o.build`, `.grow`) and glow in the player's colour until the
+  next reveal (`o.recent`, `.newbuild`). A card preview grows its feature in too.
 - Downspout and code enforcement cards were removed (downspouts felt overpowered and made no sense). `normalize` drops unknown cards.
 - The storm replay is ~15 s with a time warp (`warp`) that slows down while it's raining and yards are wet.
 - Keep text short. The storm report is one creek gauge, one table (deepest, score, where the rain went) and folded charts.
@@ -49,7 +55,7 @@ and stores compact replay frames (layout in `frameIndex(n)`) and pipe capacities
 - Fresh block, 10-yr storm: yards ~0.8 ft, street dry, creek just under the erosive flow (`creekErode(n)`).
 - One player upsizing helps them a lot in mid storms; everyone upsizing floods the street by the 25-yr and erodes the creek.
 - Keep cards mostly win in frequent storms (2–10 yr); yards pool over the 0.75 ft property lines in big storms.
-- `node tools/balance.mjs 4 4`: with `CREEK_GOAL` 7, co-op medium and hard bots win most games, easy rarely.
+- `node tools/balance.mjs 4 4`: with `CREEK_GOAL` 7, co-op hard bots win most games, medium about half, easy rarely.
 - `node tools/strategy.mjs 3 12 hoard easy medium`: never playing a card (hoard) must lose to easy most of the time.
 
 ## Conventions
