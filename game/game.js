@@ -9,10 +9,10 @@ const RULES = `<h2>⛈️ How to play Storm Neighbors</h2>
 Keep water off your lot, but every drop you send away goes somewhere.</p>
 <ul>
   <li><b>Everyone picks at once</b>: play a card or swap one. Cards are things you build: a rain garden, a bigger pipe, a berm…
-    You get $${G.INCOME}k each round to spend on them. Tap a card to see what it does to the water.</li>
+    You get one stormwater budget for the whole game and it never goes up, so choose what's worth building. Tap a card to see what it does to the water.</li>
   <li>Then a <b>storm</b> hits and you watch where the water goes.</li>
-  <li><b>Compete: stay dry.</b> Each storm scores wet points for how deep your yard got:
-    soggy 1, flooded 2, water in the house 4, and +1 if your street floods. Fewest points wins.</li>
+  <li><b>Compete: stay dry.</b> After each storm you score the inches of water that stood in your yard at its deepest.
+    Fewest inches at the end wins.</li>
   <li><b>Co-op: save the creek.</b> The creek starts with ${G.CREEK.start} ♥. When a storm's peak flow passes the point where its banks scour,
     it loses hearts. Finish with ${G.CREEK_GOAL} ♥ or more.</li>
 </ul>
@@ -286,7 +286,7 @@ function previewHtml(s, me, pvs, card) {
     <table class="pv-tab"><tr><th></th>${PREVIEW_T.map((T) => `<th>${T}-yr storm</th>`).join("")}</tr>
     ${row("Your yard peak", (b, a) => delta(b.yards[me].depth, a.yards[me].depth, (v) => ft(v) + " ft", 0.005))}
     ${row("You pipe away", (b, a) => delta(b.yards[me].budget.piped, a.yards[me].budget.piped, (v) => Math.round(v).toLocaleString() + " ft³", 20))}
-    ${row("Your wet points", (b, a) => delta(b.yards[me].pts, a.yards[me].pts, (v) => `${v} 💧`, 0.5))}
+    ${row("Your score", (b, a) => delta(b.yards[me].pts, a.yards[me].pts, (v) => `${v} in`, 0.5))}
     ${nbrs.length ? row("Deepest neighbour", (b, a) => delta(nbrDeep(b), nbrDeep(a), (v) => ft(v) + " ft", 0.005)) : ""}
     ${row("Street", (b, a) => delta(streetTxt(b), streetTxt(a), (v) => (v ? "floods" : "dry"), 0.5))}
     ${row("Creek peak", (b, a) => delta(b.creekPeak, a.creekPeak, (v) => cfs(v) + " cfs", 0.05))}
@@ -411,7 +411,7 @@ function lessonLines(s, me = -1) {
   return out.slice(0, 2);
 }
 
-/** Tap a house: who lives there, what they've built, their wet points, and their storms so far. */
+/** Tap a house: who lives there, what they've built, their score in inches, and their storms so far. */
 function houseSheet(s, i, me, nm) {
   const y = s.yards[i], base = G.newYard(G.baseImperv(s)), c = G.credits(y), hist = s.history;
   const built = [];
@@ -430,7 +430,7 @@ function houseSheet(s, i, me, nm) {
   const maxD = Math.max(G.DEPTH.house, ...hist.map((h) => (h.depth ? h.depth[i] : 0)));
   modal(`<div class="sn-house">
     <h2><span class="dot" style="background:${COLORS[i]}"></span>${nm(i)}${i === me ? "" : "'s house"}</h2>
-    <p>💧 <b>${s.wet[i]}</b> wet points so far · 💵 ${money(s.cash[i])} to spend</p>
+    <p>📏 <b>${s.wet[i]} in</b> of water so far · 💵 ${money(s.cash[i])} of budget left</p>
     ${hill ? `<p class="small muted">⛰️ This lot sits ${hill} ft above the bottom of the street.</p>` : ""}
     <h3>Built so far</h3>${built.length ? `<ul>${built.map((b) => `<li>${b}</li>`).join("")}</ul>` : `<p class="muted small">Nothing yet: a plain lawn, a ${base.imperv}% paved lot and a 4″ pipe.</p>`}
     ${hist.length ? `<h3>Storms</h3><div class="hist">${hist.map((h) => { const d = h.depth ? h.depth[i] : 0;
@@ -499,7 +499,7 @@ function openReport(s, me, nm) {
   const rows = r.yards.map((y, i) => `<tr class="${i === me ? "me" : ""}">
     <td><span class="dot" style="background:${COLORS[i]}"></span>${nm(i)}</td>
     <td>${y.depth.toFixed(2)} ft <span class="plain">${plainDepth(y.depth)}${y.streetFlooded ? ", street flooded" : ""}</span></td>
-    <td class="pts">${y.pts ? `+${y.pts} 💧` : "dry"}</td>
+    <td class="pts">${y.pts ? `+${y.pts} in` : "dry"}</td>
     <td class="wbcell">${budgetBar(y.budget)}</td></tr>`).join("");
   const chart = chartView === "profile" && r.prof ? profileSvg(s, me) : hydrograph(s, me);
   modal(`<div class="sn-report">
@@ -579,7 +579,7 @@ startRoom({
   id: "storm-neighbors",
   title: "Storm Neighbors",
   emoji: "⛈️",
-  version: "1.0",
+  version: "1.1",
   minPlayers: 2,
   maxPlayers: 4,
   rules: RULES,
@@ -621,7 +621,7 @@ startRoom({
       const key = `${s.order.join()}:${s.storm.round}:${s.history.length}`;
       if (!replay || replay.key !== key) {
         const built = (s.last && s.last.shown || []).filter((x) => !x.swap).length;
-        const pre = same && built ? Math.min(3200, 700 + built * 700) : 0;
+        const pre = same && built ? Math.min(5200, 1200 + built * 1000) : 0;
         replay = { key, pre, start: same ? performance.now() : performance.now() - REPLAY_MS - pre, done: !same };
         if (same) { sfx.roll(); buzz([20, 40, 20]); }
       }
@@ -666,9 +666,9 @@ startRoom({
         text: needsTarget ? "tap a glowing yard" : changes(s, after, me) || G.CARDS[selCard].name };
       if (!needsTarget) shownState = { ...after, picks: s.picks, cash: s.cash };
     }
-    const building = replaying && s.last && s.last.n && performance.now() - replay.start < 800;
+    const building = replaying && s.last && s.last.n && performance.now() - replay.start < replay.pre;
     const B = board({ s: shownState, me, L, nm, online, modelView, badges, tall, preview, replaying,
-      build: building ? s.last.shown : null,
+      build: building ? s.last.shown : null, recent: !building && !s.finished && s.last ? s.last.shown : null,
       ghost: !replaying && s.storm && s.storm.ghost && !preview ? s.storm.ghost : null,
       targetable: (i) => canAct && needsTarget && affordable && selTargets.includes(i) });
 
@@ -708,14 +708,14 @@ startRoom({
     else if (playing) {
       const w = sv.wet[me], tied = stNow.rank.filter((r) => r.wet === w).length;
       const firstTie = stNow.rank.findIndex((r) => r.wet === w) + 1;
-      sub += ` · 💧 ${w} wet ${w === 1 ? "point" : "points"}, ${tied > 1 ? `tied ${ord(firstTie)}` : ord(place)}`;
+      sub += ` · 📏 ${w} in of water, ${tied > 1 ? `tied ${ord(firstTie)}` : ord(place)}`;
     }
-    if (playing) sub += ` · 💵 ${money(s.cash[me])}`;
+    if (playing) sub += ` · 💵 ${money(s.cash[me])} left`;
     if (s.finished) {
       const st = G.standings(s);
       status = s.mode === "coop"
         ? (st.blockWins ? `🏞️ The creek made it with ♥ ${s.creek}/${G.CREEK.start}!` : `🌊 The creek is down to ♥ ${s.creek}. The block needed ${G.CREEK_GOAL}.`)
-        : `🏆 ${nm(st.rank[0].p)} stayed driest with ${st.rank[0].wet} 💧`;
+        : `🏆 ${nm(st.rank[0].p)} stayed driest: ${st.rank[0].wet} in of water`;
     } else if (replaying) status = "⛈️ Storm!";
     else if (myTurn) status = selCard ? (needsTarget ? "Tap a glowing yard" : "Play it?") : "Pick a card";
     else if (myPick) status = `✓ Waiting for ${waitingOn.map(nm).join(", ")}`;
@@ -751,11 +751,11 @@ startRoom({
         const cc = G.cardCost(s, selCard);
         detail = `<div class="sn-detail"><button class="sn-close" id="close" aria-label="Close">✕</button><p><b>${c.emoji} ${esc(c.name)}</b> <span class="pill">${cc ? money(cc) : "free"}${cc < c.cost ? " 🎁" : ""}</span></p>
           <details class="learnmore"><summary>What it does</summary><p class="small">${esc(c.text)}</p><p class="learn">📘 ${esc(c.learn)}</p></details>
-          ${!selTargets.length ? `<p class="muted small">Can't use this right now.</p>` : !affordable ? `<p class="muted small">You can't afford this yet (you have ${money(s.cash[me])}).</p>` : ""}
+          ${!selTargets.length ? `<p class="muted small">Can't use this right now.</p>` : !affordable ? `<p class="muted small">Not enough budget left (you have ${money(s.cash[me])}).</p>` : ""}
           ${pv}${tbtns}
           <div class="row">
             ${selTargets.length && affordable && !needsTarget ? `<button class="primary" id="play">Play${cc ? ` (−${money(cc)})` : ""}</button>` : ""}
-            <button class="ghost" id="swap">♻️ Swap it & save</button>
+            <button class="ghost" id="swap">♻️ Swap it</button>
           </div></div>`;
       }
     }
@@ -769,7 +769,7 @@ startRoom({
     let end = "";
     if (s.finished) {
       const st = G.standings(s);
-      end = `${s.mode === "coop" ? "" : `<ol class="sn-final">${st.rank.map((r) => `<li>${nm(r.p)} — ${r.wet} 💧 <span class="muted small">(${r.dsum.toFixed(1)} ft of peak water)</span></li>`).join("")}</ol>`}
+      end = `${s.mode === "coop" ? "" : `<ol class="sn-final">${st.rank.map((r) => `<li>${nm(r.p)}: ${r.wet} in of water</li>`).join("")}</ol>`}
         ${recapHtml(s, nm)}
         ${ctx.spectator ? "" : `<div class="endbar"><button id="again" class="primary">Play again</button><button id="lobby">Lobby</button></div>`}`;
     }
