@@ -496,34 +496,7 @@ button.sd-k { padding: 0; border: 0; background: none; box-shadow: none; text-de
 .sn-skipbtn { margin-top: auto; height: 3.1rem; border-radius: 14px; border: 0; background: #ffffff1f; color: var(--cream);
   font-family: var(--fun); font-weight: 600; font-size: 1rem; box-shadow: none; }
 
-/* after the storm: one sheet */
-.sn-after { position: absolute; left: 0; right: 0; bottom: 0; max-height: 74%; overflow: auto; background: #fff; color: var(--ink);
-  border-radius: 24px 24px 0 0; box-shadow: 0 -10px 30px #22384a33; padding: .6rem 1rem calc(1rem + env(safe-area-inset-bottom));
-  z-index: 6; display: flex; flex-direction: column; gap: .75rem; animation: rise .3s ease-out; }
-.sn-after .grab { width: 40px; height: 5px; border-radius: 3px; background: #22384a26; align-self: center; flex: none; }
-.sn-after h2 { margin: 0; font-size: 1.45rem; line-height: 1.15; }
-.sn-after .sub { margin: .15rem 0 0; font-size: .84rem; color: var(--ink2); }
-.af-tab { width: 100%; border-collapse: collapse; font-size: .95rem; }
-.af-tab th { text-align: left; font-weight: 400; font-size: .74rem; color: var(--ink2); padding: 0 .3rem .2rem; }
-.af-tab th:last-child { text-align: right; }
-.af-tab td { padding: .5rem .3rem; }
-.af-tab tr.me td { background: #e8952b17; }
-.af-tab tr.me td:first-child { border-radius: 10px 0 0 10px; } .af-tab tr.me td:last-child { border-radius: 0 10px 10px 0; }
-.af-tab .rk { width: 1rem; color: #22384a80; font-family: var(--fun); font-weight: 600; }
-.af-tab .who { font-family: var(--fun); font-weight: 500; white-space: nowrap; }
-.af-tab tr.me .who { font-weight: 600; }
-.af-tab .bar { width: 45%; }
-.af-tab .bar span { display: block; height: 10px; border-radius: 6px; background: #22384a14; position: relative; overflow: hidden; }
-.af-tab .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; background: var(--water); }
-.af-tab .pl { text-align: right; color: var(--deep); font-family: var(--fun); font-weight: 600; white-space: nowrap; }
-.af-tab .tot { text-align: right; font-family: var(--fun); font-weight: 600; }
-.af-split b { font-size: .84rem; }
-.af-split .wb { height: 1.1rem; border-radius: 6px; margin-top: .35rem; }
-.af-btns { display: flex; gap: .6rem; margin-top: auto; }
-.af-btns button { height: 3.1rem; border-radius: 14px; font-family: var(--fun); font-weight: 600; font-size: 1rem; box-shadow: none; }
-.af-btns .ghost-s { width: 7rem; background: #fff; border: 2px solid #22384a26; color: var(--ink); }
-.af-btns .dark { flex: 1; background: var(--ink); color: #fff; border: 0; }
-@media (prefers-reduced-motion: reduce) { .rv, .hrt.lost, .sn-after { animation: none; } .sn-card { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .rv, .hrt.lost { animation: none; } .sn-card { transition: none; } }
 
 /* short phones: tighter */
 @media (max-height: 720px) {
@@ -554,7 +527,6 @@ button.sd-k { padding: 0; border: 0; background: none; box-shadow: none; text-de
   .sn-card { height: 10.5rem; transform: none; } .sn-card .e { font-size: 3rem; } .sn-card .t { font-size: 1.05rem; }
   .sn-card .how { height: 1.75rem; font-size: .8rem; }
   .sn-card.sel { transform: translateY(-.4rem); }
-  .sn-after { left: 1.5rem; right: calc(440px + 1.5rem); max-width: 660px; margin: 0 auto; max-height: 84%; }
   .coach { max-width: 520px; }
 }
 /* phones: let the board run a little past the screen edges so the yards are bigger */
