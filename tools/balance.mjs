@@ -3,6 +3,7 @@ import { loadSwmm } from "../engine/swmm.js";
 import * as G from "../game/logic.js";
 const swmm = await loadSwmm(new URL("../engine/swmm5.wasm", import.meta.url));
 G.setSimulator(swmm.run);
+G.setGhosts(false);       // skip the "without your cards" runs: faster, same results
 const games = +(process.argv[2] || 6), n = +(process.argv[3] || 4);
 const tally = {};
 const plays = {};

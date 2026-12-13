@@ -25,6 +25,18 @@ scores yard depth + street flooding + creek loss against home value and the parc
 Philadelphia-style) + piped-volume fee + creek bill against savings. Keep cards add half their cost to home value.
 and stores compact replay frames (layout in `frameIndex(n)`) and pipe capacities in `s.storm`.
 
+## v0.7–v0.9 additions
+- Cards: regrade $2k once; berm also digs your side; city bills neighbours $1k; leaves clog to 60%; downspouts send roof + drive;
+  green street (`greenst`) is a shared project that cuts the uphill area's paving (`s.uphill`). Disaster aid `AID` when water reaches a house.
+- Pick timer (`PICK_SECS`, `timeOut`): the first online human's browser auto-saves for late or absent players.
+- Scenarios (`s.scene`, `SCENES`): suburb, hill (`hillOff`), uphill development, cso (sanitary `[INFLOWS]`). Round events (`s.event`,
+  `EVENTS`) change soakage, pipe size or card cost (`cardCost`) for one storm. The last round's storm is a 10-yr or bigger.
+- Flood guess (`s.guess`, `guess`, `worstYards`) pays `GUESS`. `resolveStorm` also runs each yard without its cards (`s.storm.ghost`,
+  turn off with `setGhosts(false)` in tools) and stores recap numbers in `s.history`.
+- Teacher mode (`s.teach`, `setNext`) lets players pick the storm and event from the odds sheet.
+- Board: `o.preview` draws the selected card applied (via `applyCard`) with a label from `changes()`; `o.build` pops the revealed picks
+  in at `spot()`; `paintFrame` animates roof streams, flow-width pipes, droplets, spill chevrons, gutters, ripples and creek scour.
+
 ## Model balance (keep these true when tuning; tests check most of them)
 - Fresh block, 10-yr storm: yards ~0.8 ft, street dry, creek just under the erosive flow (`creekErode(n)`).
 - One player upsizing helps them a lot in mid storms; everyone upsizing floods the street by the 25-yr and erodes the creek.

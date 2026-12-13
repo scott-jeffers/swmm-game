@@ -34,7 +34,7 @@
 .sn-caption b { color: var(--held); white-space: nowrap; font-weight: 600; }
 
 /* the selected card: a sheet over the bottom of the board on phones */
-.sn-boardwrap .sn-detail { position: absolute; left: 0; right: 0; bottom: 0; max-height: 78%; overflow: auto;
+.sn-boardwrap .sn-detail { position: absolute; left: 0; right: 0; bottom: 0; max-height: 58%; overflow: auto;
   border-radius: 18px; box-shadow: 0 -6px 20px #3d5a2a33; animation: rise .2s ease-out; }
 @keyframes rise { from { transform: translateY(14px); opacity: 0; } }
 .sn-detail { position: relative; }
@@ -250,3 +250,87 @@ button.ghost { box-shadow: none; }
 .sn-card.locked { border: 2px dashed var(--accent); background: repeating-linear-gradient(135deg, #fff6df 0 8px, #fdeec9 8px 16px); }
 .sn-card.locked .how { color: #8a5a10; text-transform: none; letter-spacing: 0; }
 .sn-res-h button { padding: .2em .55em; font-size: .75rem; }
+
+/* ---------------------------------------------------------------- v0.8: water you can see */
+.pipeflow, .sewerflow { stroke-dasharray: none; animation: none; opacity: .9; }
+.drops { fill: none; stroke: #ffffffd9; stroke-width: 1.6; stroke-dasharray: .1 6; stroke-linecap: round; stroke-linejoin: round;
+  animation: drops .8s linear infinite; }
+@keyframes drops { to { stroke-dashoffset: -12.2; } }
+.roofrun, .spoutwater { fill: none; stroke: #4aa6ee; stroke-linecap: round; stroke-dasharray: 4 3; animation: flow .5s linear infinite; }
+.spoutwater { stroke: #3b8fe0; }
+.gutter { fill: #4aa6ee; }
+.creekflow { stroke: #ffffffb3; stroke-width: 1.4; stroke-dasharray: 6 9; stroke-linecap: round; animation: creek 1s linear infinite; }
+@keyframes creek { to { stroke-dashoffset: -30; } }
+.scour rect { fill: #b07a3a; } .scour text { fill: #fff; font-size: 9.5px; font-weight: 700; text-anchor: middle; }
+.scour { animation: blink 1s ease-in-out infinite alternate; }
+@keyframes blink { from { filter: none; } to { filter: drop-shadow(0 0 3px #f2a93b); } }
+.flow { fill: none; stroke: #2f8fdf; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; paint-order: stroke; }
+.chevs { animation: chev .6s linear infinite; }
+.chevs polyline:nth-child(2) { opacity: .75; } .chevs polyline:nth-child(1) { opacity: .5; }
+@keyframes chev { from { transform: translateX(-7px); } to { transform: translateX(7px); } }
+.ripple { fill: none; stroke: #ffffffcc; stroke-width: 1.4; transform-box: fill-box; transform-origin: center; animation: ripple 1.4s ease-out infinite; }
+@keyframes ripple { from { transform: scale(.3); stroke-opacity: 1; } to { transform: scale(1.6); stroke-opacity: 0; } }
+.ghostpond { fill: none; stroke: #e0463e; stroke-width: 1.6; stroke-dasharray: 4 3; opacity: .85; }
+.ghostlbl { text-anchor: middle; font-size: 8.5px; font-weight: 600; fill: #b0362f; paint-order: stroke; stroke: #fff; stroke-width: 2.5px; }
+.sn-boardwrap.pour .sn-rain { background-size: 100% 40px; animation-duration: .22s; }
+
+/* card preview on the board, and picks being built */
+.sn-lot.pv .grass { stroke: var(--accent); stroke-width: 2.5; }
+.pv-ring { fill: #f2a93b33; stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 6 4; animation: tgt 1s linear infinite; }
+.pv-spot { animation: pvpulse 1.4s ease-in-out infinite alternate; }
+@keyframes pvpulse { from { opacity: .75; } to { opacity: 1; } }
+.pv-tag rect { fill: #fff; stroke: var(--accent); stroke-width: 1.5; filter: drop-shadow(0 2px 3px #3d5a2a40); }
+.pv-tag text { font-size: 10.5px; font-weight: 600; fill: var(--text); text-anchor: middle; }
+.pv-arc { fill: none; stroke: var(--accent-2); stroke-width: 2.5; stroke-dasharray: 6 5; animation: tgt .8s linear infinite; }
+.build { opacity: 0; animation: build 3.2s ease-out both; transform-box: fill-box; transform-origin: center bottom; }
+.build .burst { fill: none; stroke-width: 3; }
+.buildlbl { text-anchor: middle; font-size: 11px; font-weight: 700; fill: var(--text); paint-order: stroke; stroke: #fff; stroke-width: 3.5px; }
+.build.fizzle .buildlbl { fill: var(--muted); text-decoration: line-through; }
+@keyframes build { 0% { opacity: 0; transform: scale(.4); } 12% { opacity: 1; transform: scale(1.15); } 20% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+.fly { font-size: 16px; offset-rotate: 0deg; opacity: 0; animation: fly 1s ease-in-out both; }
+@keyframes fly { 0% { offset-distance: 0%; opacity: 1; } 95% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+.sn-lot:focus { outline: none; } .sn-lot:focus-visible .grass { stroke: #1f6fc4; stroke-width: 3; }
+.sn-lot { cursor: pointer; }
+
+/* thunder and shakes */
+.sn-boardwrap.flash::after { content: ""; position: absolute; inset: 0; background: #fff; pointer-events: none; animation: flash .7s ease-out both; }
+@keyframes flash { 0%, 30% { opacity: .85; } 15% { opacity: .1; } 100% { opacity: 0; } }
+.sn-boardwrap.shake .sn-board { animation: shake .45s ease-in-out; }
+@keyframes shake { 20% { transform: translate(-4px, 1px); } 40% { transform: translate(4px, -1px); } 60% { transform: translate(-3px, 0); } 80% { transform: translate(2px, 1px); } }
+@media (prefers-reduced-motion: reduce) {
+  .drops, .roofrun, .spoutwater, .creekflow, .chevs, .ripple, .pv-ring, .pv-spot, .pv-arc, .scour { animation: none; }
+  .build { animation-duration: .01s; } .sn-boardwrap.flash::after, .sn-boardwrap.shake .sn-board { animation: none; }
+}
+
+/* what-if: verdict first, numbers folded */
+.pv-verdict { font-weight: 600; font-size: .86rem; margin-bottom: .15rem; }
+.pv-verdict.good { color: #1f7f52; } .pv-verdict.bad { color: #c0392b; } .pv-verdict.mixed { color: #8a5a10; }
+.pv details summary { cursor: pointer; color: var(--muted); font-size: .72rem; }
+.plain { color: var(--muted); font-size: .9em; }
+.sn-card .fx { font-size: .6rem; letter-spacing: .02em; line-height: 1; white-space: nowrap; }
+.sn-card .fx .p { color: var(--good); } .sn-card .fx .m { color: #d0463e; }
+
+/* events, guesses, house sheet, recap */
+.hud-event { white-space: nowrap; }
+.sn-guess { display: flex; align-items: center; gap: .25rem; flex-wrap: nowrap; overflow-x: auto; font-size: .78rem; scrollbar-width: none; }
+.sn-guess > * { flex: none; }
+.sn-guess > span { color: var(--muted); }
+.sn-guess button { padding: .2em .6em; font-size: .76rem; border-radius: 999px; box-shadow: none; }
+.sn-guess button.on { border-color: var(--accent); background: #fff6df; font-weight: 600; }
+.sn-house h2 { margin: 0 0 .2rem; }
+.sn-house ul { margin: .3rem 0; padding-left: 1.1rem; font-size: .85rem; }
+.sn-house .hist { display: flex; gap: 3px; align-items: flex-end; height: 44px; margin: .3rem 0; }
+.sn-house .hist i { flex: 1; background: #5ab4f2; border-radius: 3px 3px 0 0; min-height: 2px; position: relative; }
+.sn-house .hist i.bad { background: #e0463e; }
+.sn-recap { display: grid; gap: .45rem; }
+.sn-awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .35rem; }
+.sn-awards > div { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: .4rem .55rem; font-size: .8rem; line-height: 1.25; }
+.sn-awards b { display: block; font-family: var(--fun); font-size: .92rem; }
+.sn-recap .story { font-size: .85rem; margin: 0; }
+.coach { position: absolute; left: .5rem; right: .5rem; top: 2.4rem; background: #2e3a2b; color: #fff; border-radius: 14px; padding: .55rem .75rem;
+  font-size: .85rem; line-height: 1.35; box-shadow: 0 6px 18px #0004; z-index: 3; animation: rise .25s ease-out; }
+.coach b { color: #ffd27a; }
+.coach button { margin-top: .4rem; font-size: .78rem; padding: .3em .8em; }
+.teach-row { display: flex; flex-wrap: wrap; gap: .25rem; margin: .3rem 0; }
+.teach-row button { font-size: .78rem; padding: .25em .6em; }
+.teach-row button.on { border-color: var(--accent); background: #fff6df; }

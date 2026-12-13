@@ -112,6 +112,51 @@ let tm = G.normalize(G.newState(players(2)));
 tm = G.timeOut(tm, ["b1"]);
 assert.ok(tm.picks[1] && tm.picks[1].swap && !tm.picks[0], "timed-out seat saved up");
 assert.equal(G.timeOut(tm, ["b1"]), undefined, "no double time-out");
+// scenarios all run; each one changes the block the way its text says
+{
+  const run = (sc) => { const s = G.normalize(G.newState(players(3), { scene: sc })); return G.simulate(s, 10); };
+  const base = run("suburb"), hill = run("hill"), up = run("uphill"), cso = run("cso");
+  assert.ok(hill.yards[2].depth > base.yards[2].depth, "hillside: the low lot gets everyone's spill");
+  assert.ok(hill.yards[0].depth < base.yards[0].depth, "hillside: the high lot drains down");
+  assert.ok(up.creekPeak > base.creekPeak, "development uphill: a bigger creek peak");
+  assert.ok(cso.creekPeak > base.creekPeak, "combined sewer: sewage plus rain");
+}
+// round events change the storm
+{
+  const s = G.normalize(G.newState(players(3)));
+  const at = (ev) => { const t = structuredClone(s); t.event = ev; return G.simulate(t, 10).yards[1].depth; };
+  assert.ok(at("frozen") > at("none") && at("none") > at("drought"), "frozen ground soaks less, a dry spell more");
+  assert.ok(at("autumn") > at("none"), "leafy autumn slows the yard pipes");
+  const g = structuredClone(s); g.event = "grant";
+  assert.equal(G.cardCost(g, "garden"), 2, "green grant takes $1k off keep cards");
+  assert.equal(G.cardCost(g, "drain"), 2, "but not send cards");
+}
+// flood guess pays $1k; ghost depth shows the yard without its cards; the last storm is the finale
+{
+  let s = G.normalize(G.newState(players(2), { rounds: 6 }));
+  s.yards[0].store = 2.2; s.yards[0].seep = 3; s.next = 25;
+  s = G.guess(s, "b0", 1); s = G.guess(s, "b1", 0);
+  s = G.swap(G.swap(s, "b0", 0), "b1", 0);
+  const r = s.storm;
+  assert.deepEqual(r.worst, [1], "the unprotected yard floods worst");
+  assert.ok(r.yards[0].won === 1 && r.yards[1].won === 0, "right guess paid");
+  assert.ok(r.ghost[0] > r.yards[0].depth && r.ghost[1] === null, "ghost depth without your cards");
+  assert.ok(s.guess.every((x) => x === -2), "guesses reset");
+  assert.ok(s.history[0].piped.length === 2 && s.history[0].cards.length === 2, "history keeps the recap numbers");
+  while (!s.finished) {
+    if (s.round === s.rounds) assert.ok(s.next >= 10 && s.event === "none", "finale storm is 10-yr or bigger");
+    s = G.swap(G.swap(s, "b0", 0), "b1", 0);
+  }
+}
+// green street: a shared project everyone on the street pays for
+{
+  let s = G.normalize(G.newState(players(3)));
+  s.hands[0] = ["greenst", "drain", "drain", "drain"];
+  const before = G.simulate(s, 10).creekPeak;
+  s = G.swap(G.swap(G.play(s, "b0", 0, null), "b1", 0), "b2", 0);
+  assert.equal(s.uphill[0], G.SCENES.suburb.upImperv - 15, "uphill less paved");
+  assert.ok(G.simulate(s, 10).creekPeak < before, "lower creek peak");
+}
 // an old v0.1 game state still loads
 const old = { order: ["a", "b"], names: {}, yards: [{ raise: 0 }, {}], value: [30, 30], hands: [["drain"]], next: 2 };
 assert.ok(G.normalize(old).cash.length === 2);

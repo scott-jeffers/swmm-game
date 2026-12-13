@@ -1,0 +1,11 @@
+{
+  "name": "Storm Neighbors",
+  "short_name": "Storm Neighbors",
+  "description": "A card game about stormwater, with the real EPA SWMM 5.2 engine.",
+  "start_url": "./game/",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#e7f1df",
+  "theme_color": "#e7f1df",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

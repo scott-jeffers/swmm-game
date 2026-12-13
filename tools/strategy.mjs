@@ -5,6 +5,7 @@ import { loadSwmm } from "../engine/swmm.js";
 import * as G from "../game/logic.js";
 const swmm = await loadSwmm(new URL("../engine/swmm5.wasm", import.meta.url));
 G.setSimulator(swmm.run);
+G.setGhosts(false);       // skip the "without your cards" runs: faster, same results
 
 const KEEP = ["garden", "pavers", "barrels", "cistern", "drywell", "greenroof"], SEND = ["drain", "pump"];
 function only(s, p, set) {
