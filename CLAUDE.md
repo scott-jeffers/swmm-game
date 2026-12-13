@@ -48,7 +48,7 @@ and stores compact replay frames (layout in `frameIndex(n)`) and pipe capacities
   chart while it rains. Ground: the board, a bit past the screen edges on phones; name flags only (scores live in the buckets).
   Rail (`.sn-rail`): standings as buckets that fill with each yard's inches (`data-bucket`, filled live by `liveTray`), or creek hearts in co-op,
   then the soil tray (`.sn-soil`): budget coins, fanned hand, one action row. While it rains the tray is the creek flow bar and hearts.
-- After a watched storm, `.sn-after` sheet: who stayed driest, each yard's deepest water, where your rain went, Charts (the old report).
+- No after-storm sheet: Scott found it an unneeded click. The 📊 sky button opens the storm report.
 - Fonts: Fredoka for display and numbers, Atkinson Hyperlegible for text. Blue only means water. Desktop: board left, the rail in soil on the right.
 - Screenshots without Firebase: serve the repo and route `shared/room.js` to a stub that calls `render` with a local state and bots.
 

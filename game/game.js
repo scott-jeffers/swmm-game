@@ -624,7 +624,7 @@ startRoom({
   id: "storm-neighbors",
   title: "Storm Neighbors",
   emoji: "⛈️",
-  version: "1.3",
+  version: "1.3.1",
   minPlayers: 2,
   maxPlayers: 4,
   rules: RULES,
@@ -667,7 +667,7 @@ startRoom({
       if (!replay || replay.key !== key) {
         const built = (s.last && s.last.shown || []).filter((x) => !x.swap).length;
         const build = same && built ? Math.min(5200, 1200 + built * 1000) : 0, pre = same ? build + ROLL_MS : 0;
-        replay = { key, pre, build, start: same ? performance.now() : performance.now() - REPLAY_MS - pre, done: !same, sheet: same };
+        replay = { key, pre, build, start: same ? performance.now() : performance.now() - REPLAY_MS - pre, done: !same };
         if (same) { sfx.roll(); buzz([20, 40, 20]); }
       }
     } else replay = null;
@@ -845,25 +845,6 @@ startRoom({
         ${ctx.spectator ? "" : `<div class="sn-act"><button id="again" class="go">Play again</button><button id="lobby" class="soft">Lobby</button></div>`}`;
     } else tray = `<div class="sn-status">${status}<span class="sn-timer"></span></div>`;
 
-    // ---------- after the storm: one sheet with who stayed driest and where your rain went ----------
-    let after = "";
-    if (replay && replay.done && replay.sheet && s.storm && !legacy && !s.finished) {
-      const r = s.storm, st = G.storm(r.T), pts = r.yards.map((y) => y.pts), best = Math.min(...pts);
-      const dri = s.order.map((_, i) => i).filter((i) => pts[i] === best);
-      const head = s.mode === "coop" ? (r.creekLoss ? `The creek lost ${r.creekLoss} ♥` : "The creek held")
-        : dri.length === n ? (best ? "Everyone got wet" : "Everyone stayed dry") : `${dri.map(nm).join(" and ")} stayed driest`;
-      const rows = G.standings(s).rank.map((x, k) => `<tr class="${x.p === me ? "me" : ""}"><td class="rk">${k + 1}</td>
-        <td class="who"><i class="dot" style="background:${COLORS[x.p]}"></i>${nm(x.p)}</td>
-        <td class="bar"><span><i style="width:${Math.min(100, pts[x.p] / 18 * 100).toFixed(0)}%"></i></span></td>
-        <td class="pl">${pts[x.p] ? `+${pts[x.p]}″` : "dry"}</td><td class="tot">${s.wet[x.p]}″</td></tr>`).join("");
-      after = `<div class="sn-after" role="dialog" aria-label="After the storm"><span class="grab"></span>
-        <div><h2>${head}</h2><p class="sub">${esc(st.name)}, ${st.depth}″ of rain. ${r.creekLoss ? `Creek lost ${r.creekLoss} ♥.` : "The creek held."}</p></div>
-        <table class="af-tab"><tr><th colspan="3">Deepest water this storm</th><th></th><th>Total</th></tr>${rows}</table>
-        ${me >= 0 ? `<div class="af-split"><b>Where the rain on your yard went</b>${budgetBar(r.yards[me].budget)}
-          <div class="wb-key small"><i class="wb-soaked"></i>soaked in <i class="wb-piped"></i>piped to the street <i class="wb-nbr"></i>spilled next door</div></div>` : ""}
-        <div class="af-btns"><button id="report2" class="ghost-s">Charts</button><button id="afterok" class="dark">${myTurn ? "Next round" : "Back to the block"}</button></div></div>`;
-    }
-
     const coach = (s.teach || coachStep < COACH.length) && myTurn && !replaying && s.round === 1 && coachStep < COACH.length && !selCard
       ? `<div class="coach" role="dialog" aria-label="How to play">${COACH[coachStep]}<br><button id="coachnext">${coachStep < COACH.length - 1 ? "Next" : "Got it"}</button></div>` : "";
     el.innerHTML = `
@@ -876,7 +857,6 @@ startRoom({
           ${coach}
         </div>
         <div class="sn-rail">${standings}<div class="sn-soil">${tray}</div></div>
-        ${after}
       </div>`;
 
 
@@ -945,7 +925,6 @@ startRoom({
     el.querySelector("#close")?.addEventListener("click", () => { sel = -1; rerender(); });
     el.querySelector("#replay")?.addEventListener("click", () => { replay.start = performance.now(); replay.done = false; rerender(); });
     el.querySelector("#skip")?.addEventListener("click", () => { replay.start = performance.now() - REPLAY_MS - replay.pre; });
-    el.querySelector("#afterok")?.addEventListener("click", () => { replay.sheet = false; rerender(); });
     el.querySelector("#info")?.addEventListener("click", () => {
       const c = G.CARDS[selCard];
       modal(`<h2>${c.emoji} ${esc(c.name)}</h2><p>${esc(c.text)}</p><p class="learn">📘 ${esc(c.learn)}</p>
