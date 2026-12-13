@@ -19,10 +19,10 @@ export const START_VALUE = 40;      // home value, $k
 export const START_CASH = 6;        // savings, $k
 export const INCOME = 4;            // saved each round, $k
 export const HAND = 4;
-export const COOP_GOAL = START_VALUE + START_CASH;   // co-op: the block's average net worth ends where it started
+export const COOP_GOAL = START_VALUE + 2;   // co-op: the block's average net worth (home + savings) at the end
 export const PIPE_SIZES = [4, 6, 8, 10, 12];        // yard pipe, inches
 export const SEWER_SIZES = [15, 18, 21, 24, 30];    // street sewer, inches
-export const FEE_FT3 = 2000;                       // stormwater fee: $1k per this many ft³ piped to the sewer
+export const FEE_FT3 = 2500;                       // stormwater fee: $1k per this many ft³ piped to the sewer
 const ROOF_AC = 0.08, LOT_AC = 0.32;               // a 0.4 ac suburban lot
 export const LOT_FT2 = (ROOF_AC + LOT_AC) * 43560;
 const GROUND = 99.2;                               // yard low spot elevation, ft
@@ -37,6 +37,24 @@ export const CREEK = { start: 10, maxLoss: 5 };   // creek health points; most i
 /** Erosive flow at the outfall (cfs) — just above what a fresh block sends in a 10-year storm. Loses a point per step above it. */
 export const creekErode = (n) => ({ 2: 7.5, 3: 7.8, 4: 15 }[n] || 15);
 export const creekStep = (n) => creekErode(n) / 15;
+/**
+ * Parcel stormwater fee, charged every round like Philadelphia's: by the lot's impervious area, less credits for
+ * managing runoff on the lot. Roof storage (barrels, green roof) credits the roof; yard storage and soakage credit the lot.
+ */
+export const PARCEL_FEE = 2.4;                   // $k a round for a fully impervious, unmanaged lot
+export const IMPROVE = 0.5;                      // home value added per $k spent on a keep card (it's a real improvement)
+export function credits(y) {
+  return {
+    roof: Math.min(1, Math.max(0, (y.roofStore - 0.05) / 0.75)),
+    lot: Math.min(1, Math.max(0, (y.store - 1) / 1.5 + y.seep / 3)),
+  };
+}
+export function parcelFee(y) {
+  const c = credits(y), a = ROOF_AC + LOT_AC;
+  const billable = (ROOF_AC / a) * (1 - c.roof) + (LOT_AC / a) * (y.imperv / 100) * (1 - c.lot);
+  return r1(PARCEL_FEE * billable);
+}
+export const CREEK_VIEW = 0.4;                   // $k off every home per creek point lost: a scoured creek drags the whole block's value
 export const CREEK_BILL = 1;                      // $k per creek point lost, billed by each yard's share of the piped water
 
 /** Neighbours by player count: which yards share a property line. */
@@ -182,6 +200,7 @@ export function newState(players, options = {}, rng = Math.random) {
     cash: order.map(() => START_CASH),
     creek: CREEK.start,
     hands: order.map(() => Array.from({ length: HAND }, () => drawCard(rng))),
+    picks: order.map(() => null),
     next: rollStorm(years, rng),
     peek: order.map(() => false),
     history: [],
@@ -208,8 +227,9 @@ export function normalize(s) {
   s.history = s.history || [];
   s.log = s.log || [];
   s.last = s.last || null;
+  s.picks = s.order.map((_, i) => (s.picks && s.picks[i]) || null);
   s.storm = s.storm || null;
-  s.turn = s.turn || 0;
+  s.turn = firstOpen(s);
   s.n = s.n || 0;
   s.finished = !!s.finished;
   return s;
@@ -263,42 +283,76 @@ function apply(s, p, card, t) {
     case "downspout": y.roofTo = t; break;
   }
   s.cash[p] -= CARDS[card].cost || 0;
+  if (CARDS[card].how === "keep" && CARDS[card].kind === "self") s.value[p] = r1(s.value[p] + CARDS[card].cost * IMPROVE);
 }
 
-/** Play a card. Returns the new state, or undefined if the move isn't legal. */
+// Everyone picks at the same time. A pick is locked in face down (the card leaves the hand); when the last seat
+// picks, all picks are revealed and applied in seat order, then the storm hits. s.turn = first seat still picking.
+const firstOpen = (s) => { const k = s.picks.findIndex((x) => !x); return k < 0 ? 0 : k; };
+const canPick = (s, p) => !s.finished && p >= 0 && !s.picks[p];
+
+/** Pick a card to play this round. Returns the new state, or undefined if the move isn't legal. */
 export function play(s, uid, slot, target = null, sim = simulator) {
   s = normalize(s);
   const p = s.order.indexOf(uid);
-  if (s.finished || p < 0 || s.turn !== p) return undefined;
+  if (!canPick(s, p)) return undefined;
   const card = s.hands[p][slot];
   if (!card || !canAfford(s, p, card)) return undefined;
   const ts = targets(s, p, card);
   if (!ts.length || !ts.includes(target)) return undefined;
   s.hands[p].splice(slot, 1);
-  apply(s, p, card, target);
-  s.last = { n: ++s.n, p, card, target };
-  const c = CARDS[card];
-  s.log.unshift(`${c.emoji} ${pName(s, p)} played ${c.name}${target != null ? ` on ${pName(s, target)}` : ""}${c.cost ? ` (−$${c.cost}k)` : ""}`);
-  return endTurn(s, p, sim);
+  s.picks[p] = { card, target: target == null ? -1 : target };
+  return endPick(s, sim);
 }
 
-/** Throw a card away and draw a new one (when nothing in your hand is any use, or you're saving up). */
+/** Throw a card away instead (when nothing in your hand is any use, or you're saving up). */
 export function swap(s, uid, slot, sim = simulator) {
   s = normalize(s);
   const p = s.order.indexOf(uid);
-  if (s.finished || p < 0 || s.turn !== p || !s.hands[p][slot]) return undefined;
-  s.hands[p].splice(slot, 1);
-  s.last = { n: ++s.n, p, swap: true };
-  s.log.unshift(`♻️ ${pName(s, p)} swapped a card`);
-  return endTurn(s, p, sim);
+  if (!canPick(s, p) || !s.hands[p][slot]) return undefined;
+  const card = s.hands[p].splice(slot, 1)[0];
+  s.picks[p] = { swap: card };
+  return endPick(s, sim);
 }
 
-function endTurn(s, p, sim) {
-  while (s.hands[p].length < HAND) s.hands[p].push(drawCard());
-  s.log = s.log.slice(0, 24);
-  s.turn = (p + 1) % s.order.length;
-  if (s.turn === 0) resolveStorm(s, sim);
+/** Take back a locked-in pick before everyone has picked. */
+export function unpick(s, uid) {
+  s = normalize(s);
+  const p = s.order.indexOf(uid), k = s.picks[p];
+  if (s.finished || p < 0 || !k) return undefined;
+  s.hands[p].push(k.card || k.swap);
+  s.picks[p] = null;
+  s.turn = firstOpen(s);
   return s;
+}
+
+function endPick(s, sim) {
+  s.turn = firstOpen(s);
+  if (s.picks.every(Boolean)) reveal(s, sim);
+  return s;
+}
+
+/** Flip every pick, apply them in seat order, refill hands, run the storm. */
+function reveal(s, sim) {
+  const shown = [];
+  s.picks.forEach((k, p) => {
+    if (k.swap) { shown.push({ p, swap: true }); s.log.unshift(`♻️ ${pName(s, p)} saved up`); return; }
+    const t = k.target < 0 ? null : k.target, c = CARDS[k.card];
+    if (!targets(s, p, k.card).includes(t) || !canAfford(s, p, k.card)) {
+      shown.push({ p, card: k.card, target: t, fizzle: true });
+      s.log.unshift(`💨 ${pName(s, p)}'s ${c.name} didn't work out`);
+      return;
+    }
+    apply(s, p, k.card, t);
+    shown.push({ p, card: k.card, target: t });
+    s.log.unshift(`${c.emoji} ${pName(s, p)} played ${c.name}${t != null ? ` on ${pName(s, t)}` : ""}${c.cost ? ` (−$${c.cost}k)` : ""}`);
+  });
+  s.last = { n: ++s.n, shown };
+  s.hands.forEach((h) => { while (h.length < HAND) h.push(drawCard()); });
+  s.picks = s.order.map(() => null);
+  s.turn = 0;
+  s.log = s.log.slice(0, 30);
+  resolveStorm(s, sim);
 }
 
 // ---------------------------------------------------------------- the storm
@@ -370,9 +424,11 @@ export function simulate(s, T, sim = simulator, opts = {}) {
   const peakAll = yards.reduce((a, y) => a + y.peakOut, 0) || 1;
   yards.forEach((y, i) => {
     y.dmgStreet = flooded[streetOf(n, i)] ? STREET_DAMAGE : 0;
-    y.damage = r1(y.dmgYard + y.dmgStreet);
+    y.dmgCreek = r1(creekLoss * CREEK_VIEW);
+    y.damage = r1(y.dmgYard + y.dmgStreet + y.dmgCreek);
     y.creekBill = r1(creekLoss * CREEK_BILL * n * y.peakOut / peakAll);
-    y.bill = r1(y.fee + y.creekBill);
+    y.parcel = parcelFee(s.yards[i]);
+    y.bill = r1(y.fee + y.creekBill + y.parcel);
   });
   const out = { T, depth: st.depth, yards, streets: flooded, creekPeak: +creekPeak.toFixed(2), creekLoss, massBalance: r.massBalance };
   if (opts.frames) {
@@ -627,7 +683,7 @@ const VALUE = { garden: 5, drain: 5, pavers: 4, barrels: 2, berm: 3, regrade: 2,
 export function botMove(s, uid, level = "medium", sim = simulator) {
   s = normalize(s);
   const p = s.order.indexOf(uid);
-  if (s.finished || p < 0 || s.turn !== p) return undefined;
+  if (!canPick(s, p)) return undefined;
   const ms = moves(s, p);
   const coop = s.mode === "coop";
   if (!ms.length) return swap(s, uid, worstSlot(s, p), sim);
@@ -637,7 +693,8 @@ export function botMove(s, uid, level = "medium", sim = simulator) {
   else {
     const score = (m) => {
       const c = CARDS[m.card];
-      let v = (VALUE[m.card] || 1) - c.cost * 0.6;
+      let v = (VALUE[m.card] || 1) - c.cost * 0.6 + 1;
+      if (c.how === "keep" && c.kind === "self") v += c.cost * IMPROVE * 0.8 + (parcelFee(s.yards[p]) > 0.6 ? 1 : 0);
       const nasty = c.kind === "foe" || m.card === "regrade";
       if (coop && nasty) v -= 6;
       if (!coop && nasty && worth(s, p) < Math.max(...s.order.map((_, i) => worth(s, i)))) v += 2;
@@ -689,7 +746,7 @@ function bestBySim(s, p, ms, sim, coop) {
     apply(t, p, m.card, m.target);
     const c = CARDS[m.card];
     const lasts = m.card === "leaves" ? 1 : m.card === "forecast" ? 0 : left;
-    let gain = (base - expected(t)) * lasts - c.cost;
+    let gain = (base - expected(t)) * lasts - c.cost + (t.value[p] - s.value[p]);
     if (!coop) gain += (othersHurt(t) - baseOthers) * 0.25 * lasts;
     if (m.card === "forecast") gain = 0.4;
     if (gain + Math.random() * 0.01 > bestScore) { bestScore = gain; best = m; }

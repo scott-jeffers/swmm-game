@@ -14,13 +14,15 @@ Static site, no build step for the game, Firebase Realtime Database for lobbies.
 - `engine/swmm.js` — loads the wasm with a tiny in-memory WASI layer; `run(inp, {watch, every})` returns frames, peaks, totals.
 - `shared/` — copied from Scotts-Game-Room (`room.js` lobby + bots, `firebase.js`, `fx.js`, `style.css`).
   Small local edits: header back label, version tag, page title.
-- `tools/test.mjs` — model checks + full bot games through real SWMM. `tools/tune.mjs` — what cards do per storm. `tools/balance.mjs` — many bot games, win rates.
+- `tools/test.mjs` — model checks + full bot games through real SWMM. `tools/tune.mjs` — what cards do per storm. `tools/balance.mjs` — many bot games, win rates. `tools/strategy.mjs` — fixed strategies (hoard, green, pipe) vs bots.
 - `docs/swmm-network.png` — diagram of the network `buildInp` writes (v0.1 for comparison).
 
 ## How a round works
-Each player plays one card (costs savings, changes the SWMM model) or swaps. After the last seat plays, `resolveStorm`
+Everyone picks at once: a card (costs savings, changes the SWMM model) or a swap, face down in `s.picks`. When the last seat
+picks, `reveal` applies them in seat order and `resolveStorm`
 calls `simulate`: builds the .inp, runs SWMM synchronously inside the Firebase transaction (deterministic, ~20 ms),
-scores yard depth + street flooding against home value and the stormwater fee + creek bill against savings,
+scores yard depth + street flooding + creek loss against home value and the parcel fee (impervious area less credits,
+Philadelphia-style) + piped-volume fee + creek bill against savings. Keep cards add half their cost to home value.
 and stores compact replay frames (layout in `frameIndex(n)`) and pipe capacities in `s.storm`.
 
 ## Model balance (keep these true when tuning; tests check most of them)
@@ -28,6 +30,7 @@ and stores compact replay frames (layout in `frameIndex(n)`) and pipe capacities
 - One player upsizing helps them a lot in mid storms; everyone upsizing floods the street by the 25-yr and erodes the creek.
 - Keep cards mostly win in frequent storms (2–10 yr) and on fees; yards pool over the 0.75 ft property lines in big storms.
 - `node tools/balance.mjs 4 4`: co-op hard bots win about half, medium a quarter, easy rarely.
+- `node tools/strategy.mjs 3 12 hoard easy medium`: never playing a card (hoard) must lose to easy most of the time.
 
 ## Conventions
 - Mobile-first: one screen, big buttons at the bottom. Desktop puts the board left and the hand right.

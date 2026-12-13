@@ -226,10 +226,10 @@ export function board(o) {
     const dp = P(p.cx, p.cy);
     labels.push(`<text data-depth="${i}" x="${dp[0]}" y="${dp[1] + 3}" class="depth"></text>`);
     // name chip floating over the house: who, home value, savings, what they've built
-    const turn = !s.finished && s.turn === i;
+    const turn = !s.finished && !s.picks[i];          // still picking this round
     const top = P(h.x + h.w / 2, h.y + h.h / 2, 44);
     const bd = o.badges(y).filter(Boolean).join("  ");
-    const label = `${turn ? "▶ " : ""}${nm(i)}`;
+    const label = `${s.finished ? "" : turn ? "🤔 " : "✓ "}${nm(i)}`;
     const wch = Math.min(170, Math.max(84, 16 + label.length * 5.8 + 50, bd ? 16 + bd.length * 5.2 : 0));
     const ch = bd ? 28 : 17, cx0 = top[0] - wch / 2, cy0 = top[1] - ch;
     labels.push(`<g class="chip who ${turn ? "turn" : ""} ${online[uid] === false ? "off" : ""}">

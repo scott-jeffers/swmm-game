@@ -74,16 +74,28 @@ for (const n of [2, 3, 4]) for (const mode of ["compete", "coop"]) {
 }
 console.table(results);
 
-// illegal moves are refused
+// simultaneous picks: anyone can pick, once; picks stay hidden until the last one, then reveal + storm
 let s = G.normalize(G.newState(players(2)));
-assert.equal(G.play(structuredClone(s), "b1", 0, null), undefined, "not b1's turn");
 s.hands[0] = ["leaves", "drain", "berm", "cistern"];
 assert.equal(G.play(structuredClone(s), "b0", 0, null), undefined, "leaves needs a target");
-assert.ok(G.play(structuredClone(s), "b0", 0, 1), "leaves on b1");
+const early = G.play(structuredClone(s), "b1", 0, s.hands[1][0] === "leaves" || s.hands[1][0] === "downspout" || s.hands[1][0] === "berm" ? 0 : null)
+  || G.swap(structuredClone(s), "b1", 0);
+assert.ok(early && early.picks[1] && !early.picks[0], "b1 can pick before b0");
+assert.equal(G.swap(structuredClone(early), "b1", 0), undefined, "one pick a round");
+const back = G.unpick(structuredClone(early), "b1");
+assert.ok(back && !back.picks[1] && back.hands[1].length === 4, "a pick can be taken back");
 s.cash[0] = 1;
 assert.equal(G.play(structuredClone(s), "b0", 3, null), undefined, "can't afford the cistern");
-const paid = G.play(structuredClone(s), "b0", 2, 1);
-assert.equal(paid.cash[0], 0, "berm costs $1k");
+let r = G.play(structuredClone(s), "b0", 2, 1);
+assert.equal(r.cash[0], 1, "cost is paid at the reveal");
+assert.equal(r.history.length, 0, "no storm until everyone picks");
+r = G.swap(r, "b1", 0);
+assert.equal(r.history.length, 1, "last pick reveals and runs the storm");
+assert.equal(r.crest["0-1"], G.LINE_CREST + 0.4, "berm applied at the reveal");
+assert.ok(r.last.shown.length === 2 && r.picks.every((x) => !x) && r.hands.every((h) => h.length === 4));
+// keep cards add home value; the parcel fee falls with credits
+const y0 = G.newYard(), y1 = { ...G.newYard(), roofStore: 0.55, imperv: 25, store: 1.6, seep: 1.5 };
+assert.ok(G.parcelFee(y1) < G.parcelFee(y0) * 0.5, "green lot pays well under half the parcel fee");
 // an old v0.1 game state still loads
 const old = { order: ["a", "b"], names: {}, yards: [{ raise: 0 }, {}], value: [30, 30], hands: [["drain"]], next: 2 };
 assert.ok(G.normalize(old).cash.length === 2);

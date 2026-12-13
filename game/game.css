@@ -193,3 +193,11 @@ button.ghost { box-shadow: none; }
   .sn-card { min-height: 96px; }
   .sn-hg { height: 80px; }
 }
+
+/* simultaneous picks: what everyone played, and your face-down pick */
+.sn-reveal { display: flex; flex-wrap: wrap; gap: .15rem .7rem; font-size: .76rem; margin: .15rem 0 .1rem; color: var(--text); }
+.sn-reveal .fizzle { text-decoration: line-through; color: var(--muted); }
+.sn-locked { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .6rem; background: var(--panel); border: 2px dashed var(--accent);
+  border-radius: 14px; padding: .45rem .7rem; font-size: .9rem; }
+.sn-locked #unpick { margin-left: auto; }
+.sn-res-h button { padding: .2em .55em; font-size: .75rem; }
