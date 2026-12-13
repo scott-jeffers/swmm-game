@@ -124,7 +124,7 @@ function barrel(P, x, y, c = "#4d8fd6") {
   return `<ellipse cx="${X}" cy="${Y}" rx="3.6" ry="1.8" fill="#0002"/><rect x="${X - 3.5}" y="${Y - 8}" width="7" height="8" fill="${c}"/>
     <ellipse cx="${X}" cy="${Y - 8}" rx="3.5" ry="1.7" fill="#9cc8f2"/>`;
 }
-function house(P, h, y, i, value) {
+function house(P, h, y, i) {
   const z = 16, A = [h.x, h.y], B = [h.x + h.w, h.y], C = [h.x + h.w, h.y + h.h], D = [h.x, h.y + h.h];
   const g = (q, zz = 0) => P(q[0], q[1], zz);
   const apex = P(h.x + h.w / 2, h.y + h.h / 2, z + 13);
@@ -159,9 +159,10 @@ export function board(o) {
   const { s, me, L, nm, online, modelView } = o;
   const n = s.order.length, ls = G.lines(n), segs = G.sewerLinks(n);
   const pr = projector(L, o.tall), P = pr.P;
-  // what the last storm cost each house (damage + bills), shown on its chip so the board tells the story
-  const hit = (i) => { const y = s.storm && s.storm.yards && s.storm.yards[i]; const v = y ? y.damage + y.bill : 0;
-    return v >= 0.1 ? ` <tspan class="hit">⛈−${v.toFixed(1)}</tspan>` : ""; };
+  // wet points each house took in the last storm, shown on its chip so the board tells the story
+  const hit = (i) => { const y = !o.replaying && s.storm && s.storm.yards && s.storm.yards[i];
+    return y && y.pts ? ` <tspan class="hit">+${y.pts}</tspan>` : ""; };
+  const coop = s.mode === "coop";
   const ground = [], props = [], labels = [], depths = [];   // depth readouts go on top of everything
   const prop = (x, y, svg) => props.push({ d: pr.depth(x, y), svg });
 
@@ -226,8 +227,11 @@ export function board(o) {
       : `<g class="reeds">${[-2, 0, 2].map((d) => `<line x1="${q[0] + d}" y1="${q[1]}" x2="${q[0] + d * 1.6}" y2="${q[1] - 8 - Math.abs(d)}"/>`).join("")}</g>`);
   }
   const ct = P(LW + CREEK_W / 2, 6);
-  labels.push(`<g class="chip creek"><rect x="${ct[0] - 26}" y="${ct[1] - 26}" width="52" height="24" rx="4"/>
-    <text x="${ct[0]}" y="${ct[1] - 15}">🏞️ creek</text><text x="${ct[0]}" y="${ct[1] - 5}" class="hp">${"♥".repeat(Math.ceil(s.creek / 2)) || "—"}</text></g>`);
+  labels.push(`<g class="chip creek" data-creekchip><rect x="${ct[0] - 28}" y="${ct[1] - 30}" width="56" height="28" rx="5"/>
+    <text x="${ct[0]}" y="${ct[1] - 18}">🏞️ ♥${s.creek}/${G.CREEK.start}</text>
+    <rect x="${ct[0] - 22}" y="${ct[1] - 12}" width="44" height="5" rx="2.5" class="cg-bg"/>
+    <rect data-cg data-w="44" x="${ct[0] - 22}" y="${ct[1] - 12}" width="0" height="5" rx="2.5" fill="#3b8fe0"/>
+    <line x1="${ct[0] - 22 + 44 / 1.5}" x2="${ct[0] - 22 + 44 / 1.5}" y1="${ct[1] - 14}" y2="${ct[1] - 5}" class="cg-line"/></g>`);
   const cb = P(LW + CREEK_W / 2, L.H - 4);
   if (modelView) labels.push(`<text x="${cb[0] + 6}" y="${cb[1] + 4}" class="creeklbl"></text>`);
   const cs = P(LW + CREEK_W / 2, L.H * 0.45);
@@ -245,7 +249,7 @@ export function board(o) {
     const roofRun = y.roofTo >= 0 ? "" : `M${roofX} ${roofY} Q${roofX + 6} ${(roofY + p.cy) / 2} ${p.cx - p.rx * 0.3} ${p.cy}`;
     const gd = o.ghost && o.ghost[i] != null ? pondSize(l, o.ghost[i]) : null;
     const pw = 1.5 + y.drain * 1.1, sc = Math.min(1.25, Math.sqrt(y.store));
-    ground.push(`<g class="sn-lot ${tg ? "tgt" : ""} ${i === me ? "mine" : ""} ${o.preview && o.preview.p === i ? "pv" : ""}" data-lot="${i}" tabindex="0" role="button" aria-label="${esc(nm(i))}'s house: home $${Math.round(s.value[i])}k, savings $${Math.round(s.cash[i])}k${tg ? ". Tap to target" : ""}">
+    ground.push(`<g class="sn-lot ${tg ? "tgt" : ""} ${i === me ? "mine" : ""} ${o.preview && o.preview.p === i ? "pv" : ""}" data-lot="${i}" tabindex="0" role="button" aria-label="${esc(nm(i))}'s house: ${(s.wet || [])[i] || 0} wet points, $${Math.round(s.cash[i])}k to spend${tg ? ". Tap to target" : ""}">
       <rect x="${l.x + 1}" y="${l.y + 1}" width="${l.w - 2}" height="${l.h - 2}" rx="4" class="grass ${y.raise ? "raised" : ""}"/>
       <rect x="${l.x + 3}" y="${l.y + 3}" width="${l.w - 6}" height="${l.h - 6}" rx="3" class="lotline" style="stroke:${COLORS[i]}"/>
       <rect x="${h.x + h.w * 0.3}" y="${drY}" width="${dw}" height="${drH}" class="pave ${y.imperv < G.baseImperv(s) ? "pavers" : ""}"/>
@@ -262,7 +266,7 @@ export function board(o) {
       ${tg ? `<rect x="${l.x + 4}" y="${l.y + 4}" width="${l.w - 8}" height="${l.h - 8}" rx="4" class="tgtring"/>` : ""}
     </g>`);
     // house
-    prop(h.x + h.w, h.y + h.h, house(P, h, y, i, s.value[i]));
+    prop(h.x + h.w, h.y + h.h, house(P, h, y, i));
     // trees and bushes in the open corners of the lot
     const r = rng(i + 3), spots = [];
     for (let k = 0; k < 14 && spots.length < 5; k++) {
@@ -286,18 +290,18 @@ export function board(o) {
     depths.push(`<text data-depth="${i}" x="${dp[0]}" y="${dp[1] + 3}" class="depth"></text>`);
     const hill = G.hillOff(s, i);
     if (hill) { const q = P(l.x + 8, l.front === "bottom" ? l.y + 12 : l.y + l.h - 8); labels.push(`<text x="${q[0]}" y="${q[1]}" class="sign">⛰️ +${hill} ft</text>`); }
-    // name chip floating over the house: who, home value, savings, what they've built
+    // name chip floating over the house: who, wet points or name, what they've built
     const turn = !s.finished && !s.picks[i];          // still picking this round
     const top = P(h.x + h.w / 2, h.y + h.h / 2, 44);
     const K = o.tall ? 1.3 : 1;                         // phones: bigger chips, details live in the house sheet
     const bd = modelView && !o.tall ? o.badges(y).filter(Boolean).join("  ") : "";
     const label = `${s.finished ? "" : turn ? "🤔 " : "✓ "}${nm(i).replace(/^🤖 /, "")}`;
-    const wch = K * Math.min(170, Math.max(60, 16 + label.length * 5.8 + 34 + (modelView && hit(i) ? 34 : 0), bd ? 16 + bd.length * 5.2 : 0));
+    const wch = K * Math.min(170, Math.max(50, 16 + label.length * 5.8 + (coop ? 0 : 28) + (hit(i) ? 20 : 0), bd ? 16 + bd.length * 5.2 : 0));
     const ch = (bd ? 28 : 17) * K, cx0 = top[0] - wch / 2, cy0 = top[1] - ch;
     labels.push(`<g class="chip who ${turn ? "turn" : ""} ${online[uid] === false ? "off" : ""}" data-chip="${i}" style="font-size:${10 * K}px">
       <rect x="${cx0}" y="${cy0}" width="${wch}" height="${ch}" rx="5"/>
       <rect x="${cx0}" y="${cy0 + 3}" width="3.5" height="${ch - 6}" rx="1.5" fill="${COLORS[i]}"/>
-      <text x="${cx0 + 8}" y="${cy0 + 12 * K}" class="nm">${label} <tspan class="cash">$${Math.round(G.worth(s, i))}k</tspan>${modelView ? hit(i) : ""}</text>
+      <text x="${cx0 + 8}" y="${cy0 + 12 * K}" class="nm">${label}${coop ? "" : ` <tspan class="wetpts">💧${s.wet[i]}</tspan>`}${hit(i)}</text>
       ${bd ? `<text x="${cx0 + 8}" y="${cy0 + 23.5}" class="bdg">${esc(bd)}</text>` : ""}
       <polygon points="${top[0] - 4},${top[1]} ${top[0] + 4},${top[1]} ${top[0]},${top[1] + 4}" class="tail"/>
     </g>`);

@@ -124,7 +124,20 @@ button.ghost { box-shadow: none; }
 .chip.who.turn rect:first-child { fill: #fff6df; stroke: var(--accent); stroke-width: 1.5; }
 .chip.who.off { opacity: .55; }
 .chip .cash { fill: #2f9e6c; font-weight: 600; }
-.chip .hit { fill: #d0463e; font-weight: 600; }
+.chip .hit { fill: #d0463e; font-weight: 700; }
+.chip .wetpts { fill: #1f6fc4; font-weight: 700; }
+.chip.creek { cursor: pointer; pointer-events: all; }
+.cg-bg { fill: #e3ebf2; } .cg-line { stroke: #c0392b; stroke-width: 1.5; }
+.hud-creek { white-space: nowrap; }
+.creekbox { background: #f2f8fc; border-radius: 12px; padding: .5rem .65rem; margin: .3rem 0 .5rem; }
+.cb-h { font-size: .9rem; display: flex; gap: .5rem; align-items: baseline; }
+.cb-bar { position: relative; height: .7rem; background: #dfe9f0; border-radius: 999px; margin: .4rem 0 .2rem; }
+.cb-bar i { position: absolute; left: 0; top: 0; bottom: 0; background: #3b8fe0; border-radius: 999px; }
+.cb-bar i.over { background: #c0392b; }
+.cb-bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #c0392b; }
+.cb-k { display: flex; justify-content: space-between; }
+.sn-tab td.pts { font-weight: 700; color: #1f6fc4; white-space: nowrap; }
+.charts summary { cursor: pointer; color: var(--muted); font-size: .85rem; margin-top: .4rem; }
 .chip .bdg { font-size: 8.5px; fill: var(--muted); }
 .sign { font-size: 9px; fill: #5b6656; font-weight: 600; }
 .creeklbl { font-size: 9px; font-weight: 700; fill: #1b5e93; paint-order: stroke; stroke: #fff; stroke-width: 2.5px; }

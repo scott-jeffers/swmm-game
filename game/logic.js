@@ -59,6 +59,21 @@ export const CREEK_VIEW = 0.4;                   // $k off every home per creek 
 export const CREEK_BILL = 1;                      // $k per creek point lost, billed by each yard's share of the piped water
 export const GUESS = 1;                          // $k for guessing which yard floods worst
 
+// ---------------------------------------------------------------- score: water, not money
+// Compete: each storm scores wet points for how deep your yard got (fewest points wins).
+// Co-op: the block's score is the creek's health; it loses hearts when a storm's peak flow scours its banks.
+export const WET = [
+  { at: DEPTH.house, pts: 4, label: "Water in the house" },
+  { at: DEPTH.flooded, pts: 2, label: "Yard flooded" },
+  { at: DEPTH.soggy, pts: 1, label: "Soggy lawn" },
+];
+export const STREET_PTS = 1;                     // + this when the street in front of your house floods
+export function wetPoints(depth, streetFlooded = false) {
+  const w = WET.find((x) => depth >= x.at);
+  return (w ? w.pts : 0) + (streetFlooded ? STREET_PTS : 0);
+}
+export const CREEK_GOAL = 7;                     // co-op: the block wins if the creek ends with at least this many hearts
+
 // ---------------------------------------------------------------- scenarios (lobby option)
 // imperv: each lot's paved share at the start; upAc/upImperv: the uphill neighbourhood draining into each street;
 // hill: ft each lot sits above the next one down the street; dwf: sanitary flow in a combined sewer (cfs per street)
@@ -188,11 +203,11 @@ export const CARDS = {
   berm:     { emoji: "⛰️", name: "Berm", kind: "line", how: "keep", cost: 1, w: 3,
     text: "Raise a property line you share by 0.4 ft and dig out your side: your yard holds +25% more, and less spills in from next door.",
     learn: "A weir only passes water once the water is higher than its crest. Raise the crest and the water stays put — and gets deeper." },
-  greenst:  { emoji: "🌳", name: "Green street", kind: "block", how: "keep", cost: 1, w: 2,
-    text: "A shared project: everyone on your street chips in $1k for tree trenches and bump-outs. The uphill area is 15% less paved, and every home on the street gains $0.5k.",
+  greenst:  { emoji: "🌳", name: "Green street", kind: "block", how: "keep", cost: 3, w: 2,
+    text: "Tree trenches and bump-outs on your street: the uphill neighbourhood that drains into your street is 15% less paved.",
     learn: "Green streets catch runoff before it reaches the inlet. Philadelphia's Green City, Clean Waters program builds them all over the city." },
-  city:     { emoji: "🏛️", name: "Petition the city", kind: "block", how: "send", cost: 2, w: 1,
-    text: "Upsize the street sewer for the whole block, one size. A special assessment bills you $2k and every neighbour $1k.",
+  city:     { emoji: "🏛️", name: "Petition the city", kind: "block", how: "send", cost: 4, w: 1,
+    text: "Upsize the street sewer for the whole block, one size.",
     learn: "Public conveyance: a bigger trunk sewer gives every yard room to drain — and sends a bigger peak to the creek." },
   forecast: { emoji: "📻", name: "Weather radio", kind: "self", how: "other", cost: 0, w: 2,
     text: "See next round's storm before you pick again.",
@@ -200,12 +215,6 @@ export const CARDS = {
   leaves:   { emoji: "🍂", name: "Leaf pile", kind: "foe", how: "other", cost: 0, w: 2,
     text: "Rake your leaves onto a neighbour's pipe: it runs at 60% size next storm, carrying about a quarter of the flow. Careful: if their yard overflows, it spills back to you.",
     learn: "Clogging: a pipe's capacity drops fast with its diameter (roughly D^2.67 by Manning). Half the size carries about a sixth of the flow." },
-  downspout:{ emoji: "😈", name: "Aim the downspouts", kind: "foe", how: "send", cost: 0, w: 2,
-    text: "Point your roof leaders and driveway drain at a neighbour. Your roof and paving now drain into their yard.",
-    learn: "Routing: a subcatchment's outlet decides where its runoff goes. Changing it moves the problem, it doesn't solve it." },
-  code:     { emoji: "📋", name: "Code enforcement", kind: "self", how: "other", cost: 0, w: 1,
-    text: "Undo every neighbour's downspout aimed at you and clear your pipe.",
-    learn: "Most towns forbid sending runoff onto a neighbour's lot — the idea behind stormwater ordinances." },
 };
 
 function drawCard(rng = Math.random) {
@@ -247,8 +256,9 @@ export function newState(players, options = {}, rng = Math.random) {
     yards: order.map(() => newYard(SCENES[sc].imperv)),
     crest: Object.fromEntries(lines(n).map(([a, b]) => [lineKey(a, b), LINE_CREST])),
     sewer: 0,
-    value: order.map(() => START_VALUE),
     cash: order.map(() => START_CASH),
+    wet: order.map(() => 0),             // wet points so far (compete score, lower is better)
+    dsum: order.map(() => 0),            // sum of peak depths, the tiebreak
     creek: CREEK.start,
     hands: order.map(() => Array.from({ length: HAND }, () => drawCard(rng))),
     picks: order.map(() => null),
@@ -275,10 +285,11 @@ export function normalize(s) {
   s.crest = s.crest || {};
   for (const [a, b] of lines(n)) if (s.crest[lineKey(a, b)] == null) s.crest[lineKey(a, b)] = LINE_CREST;
   s.sewer = s.sewer || 0;
-  s.value = s.value || s.order.map(() => START_VALUE);
+  s.wet = s.order.map((_, i) => (s.wet && s.wet[i] != null ? s.wet[i] : 0));
+  s.dsum = s.order.map((_, i) => (s.dsum && s.dsum[i] != null ? s.dsum[i] : 0));
   s.cash = s.order.map((_, i) => (s.cash && s.cash[i] != null ? s.cash[i] : START_CASH));
   s.creek = s.creek != null ? s.creek : CREEK.start;
-  s.hands = s.order.map((_, i) => ((s.hands && s.hands[i]) || []).filter(Boolean));
+  s.hands = s.order.map((_, i) => ((s.hands && s.hands[i]) || []).filter((c) => CARDS[c]));
   s.peek = s.order.map((_, i) => !!(s.peek && s.peek[i]));
   s.history = s.history || [];
   s.log = s.log || [];
@@ -310,10 +321,8 @@ export function targets(s, p, card) {
     case "city": return s.sewer < SEWER_SIZES.length - 1 ? [null] : [];
     case "greenst": return s.uphill[streetOf(n, p)] > 20 ? [null] : [];
     case "forecast": return s.peek[p] ? [] : [null];
-    case "code": return s.yards.some((o) => o.roofTo === p) || y.clogged ? [null] : [];
     case "berm": return neighbours(n, p).filter((q) => s.crest[lineKey(p, q)] < 1.4);
     case "leaves": return neighbours(n, p).filter((q) => !s.yards[q].clogged);
-    case "downspout": return neighbours(n, p).filter((q) => y.roofTo !== q);
   }
   return [];
 }
@@ -338,18 +347,14 @@ function apply(s, p, card, t) {
     case "greenst": {
       const k = streetOf(s.order.length, p);
       s.uphill[k] = Math.max(20, s.uphill[k] - 15);
-      streets(s.order.length)[k].forEach((i) => { if (i !== p) s.cash[i] = r1(Math.max(0, s.cash[i] - 1)); s.value[i] = r1(s.value[i] + 0.5); });
       break;
     }
-    case "city": s.sewer++; s.cash = s.cash.map((c, i) => (i === p ? c : r1(Math.max(0, c - 1)))); break;
+    case "city": s.sewer++; break;
     case "forecast": s.forecast = [...(s.forecast || []), p]; break;
-    case "code": s.yards.forEach((o) => { if (o.roofTo === p) o.roofTo = -1; }); y.clogged = false; break;
     case "berm": s.crest[lineKey(p, t)] = +(s.crest[lineKey(p, t)] + 0.4).toFixed(2); y.store = +(y.store + 0.25).toFixed(2); break;
     case "leaves": s.yards[t].clogged = true; break;
-    case "downspout": y.roofTo = t; break;
   }
   s.cash[p] = r1(s.cash[p] - cardCost(s, card));
-  if (CARDS[card].how === "keep" && CARDS[card].kind === "self") s.value[p] = r1(s.value[p] + CARDS[card].cost * IMPROVE);
 }
 
 // Everyone picks at the same time. A pick is locked in face down (the card leaves the hand); when the last seat
@@ -495,7 +500,6 @@ export function simulate(s, T, sim = simulator, opts = {}) {
   const yards = s.order.map((_, i) => {
     const pk = r.peak.node[`Y${i}`], flood = r.total.flood[`Y${i}`];
     const street = Math.max(0, r.peak.node[`J${i}`].depth - inletDepth(n, i));
-    const dmgYard = damage(pk.depth, flood);
     const piped = r.total.vol[`D${i}`] + (s.yards[i].pumps ? r.total.vol[`P${i}`] : 0);
     const peakOut = r.peak.link[`D${i}`].flow + (s.yards[i].pumps ? r.peak.link[`P${i}`].flow : 0);
     // water budget for the lot (ft³): rain = soaked + piped + net to neighbours + flooded + still ponded
@@ -513,7 +517,7 @@ export function simulate(s, T, sim = simulator, opts = {}) {
     const soaked = rainFt3 - piped - toNbr - flood - left;
     return {
       depth: +pk.depth.toFixed(2), flood: Math.round(flood), street: +street.toFixed(2),
-      dmgYard, fee: fee(piped), peakOut: +peakOut.toFixed(2),
+      peakOut: +peakOut.toFixed(2),
       budget: { rain: Math.round(rainFt3), soaked: Math.round(soaked), piped: Math.round(piped),
         toNbr: Math.round(toNbr), flooded: Math.round(flood), left: Math.round(left) },
     };
@@ -523,15 +527,9 @@ export function simulate(s, T, sim = simulator, opts = {}) {
   // the creek erodes when the outfall peak passes the erosive flow; the repair is billed by each yard's share of the peak it sent
   const creekPeak = r.peak.node.O.inflow;
   const creekLoss = creekPeak > creekErode(n) ? Math.min(CREEK.maxLoss, Math.ceil((creekPeak - creekErode(n)) / creekStep(n))) : 0;
-  const peakAll = yards.reduce((a, y) => a + y.peakOut, 0) || 1;
   yards.forEach((y, i) => {
-    y.dmgStreet = flooded[streetOf(n, i)] ? STREET_DAMAGE : 0;
-    y.dmgCreek = r1(creekLoss * CREEK_VIEW);
-    y.damage = r1(y.dmgYard + y.dmgStreet + y.dmgCreek);
-    // half the creek repair is split evenly across the block, half by each yard's share of the peak it sent
-    y.creekBill = r1(creekLoss * CREEK_BILL * n * (0.5 / n + 0.5 * y.peakOut / peakAll));
-    y.parcel = parcelFee(s.yards[i]);
-    y.bill = r1(y.fee + y.creekBill + y.parcel);
+    y.streetFlooded = flooded[streetOf(n, i)];
+    y.pts = wetPoints(y.depth, y.streetFlooded);
   });
   const out = { T, depth: st.depth, yards, streets: flooded, creekPeak: +creekPeak.toFixed(2), creekLoss, massBalance: r.massBalance };
   if (opts.frames) {
@@ -583,22 +581,22 @@ export function resolveStorm(s, sim = simulator, T = s.next) {
   res.worst = worst;
   res.guess = s.guess.slice();
   res.yards.forEach((y, i) => {
-    s.value[i] = r1(Math.max(0, s.value[i] - y.damage));
-    y.aid = y.depth >= DEPTH.house ? AID : 0;      // disaster aid when water reaches the house
+    s.wet[i] += y.pts;
+    s.dsum[i] = +(s.dsum[i] + y.depth).toFixed(2);
     y.won = worst.includes(s.guess[i]) ? GUESS : 0; // a right flood guess
-    s.cash[i] = r1(Math.max(0, s.cash[i] - y.bill) + INCOME + y.aid + y.won);
+    s.cash[i] = r1(s.cash[i] + INCOME + y.won);
   });
   s.creek = Math.max(0, s.creek - res.creekLoss);
   s.storm = { round: s.round, ...res, sewer: s.sewer };
   delete s.storm.massBalance;
-  s.history.push({ round: s.round, T, dmg: res.yards.map((y) => y.damage), creek: res.creekLoss,
-    depth: res.yards.map((y) => y.depth), bill: res.yards.map((y) => y.bill), aid: res.yards.map((y) => y.aid),
+  s.history.push({ round: s.round, T, pts: res.yards.map((y) => y.pts), creek: res.creekLoss,
+    depth: res.yards.map((y) => y.depth),
     piped: res.yards.map((y) => y.budget.piped), soaked: res.yards.map((y) => Math.max(0, y.budget.soaked)),
     nbr: res.yards.map((y) => y.budget.toNbr), rain: res.yards[0].budget.rain, won: res.yards.map((y) => y.won),
     cards: ((s.last && s.last.shown) || []).map((x) => (x.swap || x.fizzle ? "" : x.card)), creekPeak: res.creekPeak });
-  const hurt = res.yards.map((y, i) => (y.damage >= 0.5 ? `${pName(s, i)} −$${y.damage}k` : "")).filter(Boolean);
-  s.log.unshift(`⛈️ Round ${s.round}: ${st.name} (${st.depth}″) — ${hurt.length ? hurt.join(", ") : "every home stayed dry"}`
-    + (res.creekLoss ? ` · creek eroded −${res.creekLoss}` : ""));
+  const hurt = res.yards.map((y, i) => (y.pts ? `${pName(s, i)} +${y.pts}💧` : "")).filter(Boolean);
+  s.log.unshift(`⛈️ Round ${s.round}: ${st.name} (${st.depth}″) — ${hurt.length ? hurt.join(", ") : "every yard stayed dry"}`
+    + (res.creekLoss ? ` · creek −${res.creekLoss}♥` : ""));
   s.yards.forEach((y) => { y.clogged = false; });
   s.peek = s.order.map(() => false);
   s.guess = s.order.map(() => -2);
@@ -612,16 +610,11 @@ export function resolveStorm(s, sim = simulator, T = s.next) {
   return s;
 }
 
-/** Net worth = home value + savings. */
-export const worth = (s, p) => r1(s.value[p] + (s.cash ? s.cash[p] : 0));
-
-/** Final standings: [{p, worth}] best first, plus whether the block won (co-op). */
+/** Standings: [{p, wet, dsum}] driest first (compete), plus whether the block won (co-op: the creek). */
 export function standings(s) {
-  const rank = s.order.map((_, p) => ({ p, value: s.value[p], cash: s.cash[p], worth: worth(s, p) }))
-    .sort((a, b) => b.worth - a.worth);
-  const avg = rank.reduce((a, r) => a + r.worth, 0) / rank.length;
-  const creekOk = s.creek > 0;
-  return { rank, avg, goal: COOP_GOAL, creekOk, blockWins: avg >= COOP_GOAL && creekOk };
+  const rank = s.order.map((_, p) => ({ p, wet: s.wet[p], dsum: s.dsum[p] }))
+    .sort((a, b) => a.wet - b.wet || a.dsum - b.dsum);
+  return { rank, goal: CREEK_GOAL, blockWins: s.creek >= CREEK_GOAL };
 }
 
 // ---------------------------------------------------------------- SWMM model
@@ -791,10 +784,11 @@ export function planningStorms(years) {
   return bins.map((b, k) => ({ T: rep[k], p: odds.filter((o) => b.includes(o.T)).reduce((a, o) => a + o.p, 0) }));
 }
 
-/** What one storm would cost player p (home value + fees + their share of street/creek trouble in co-op). */
-function costOf(res, p, coop) {
-  if (coop) return res.yards.reduce((a, y) => a + y.damage + y.bill, 0) + res.creekLoss * 2;
-  return res.yards[p].damage + res.yards[p].bill;
+/** How bad one storm is for player p: wet points (plus depth, so small gains count); in co-op, the creek. */
+function costOf(res, p, coop, n = res.yards.length) {
+  if (coop) return res.creekLoss * 3 + Math.max(0, res.creekPeak - creekErode(n) * 0.7) * 0.5
+    + res.yards.reduce((a, y) => a + y.pts, 0) * 0.1;
+  return res.yards[p].pts + res.yards[p].depth;
 }
 
 /**
@@ -821,7 +815,7 @@ export function moves(s, p) {
 }
 
 const VALUE = { greenst: 3, garden: 5, drain: 5, pavers: 4, barrels: 2, berm: 3, regrade: 2, pump: 5, drywell: 4,
-  leaves: 2, downspout: 2, forecast: 1, cistern: 6, greenroof: 4, city: 4, code: 6 };
+  leaves: 2, forecast: 1, cistern: 6, greenroof: 4, city: 4 };
 
 export function botMove(s, uid, level = "medium", sim = simulator) {
   s = normalize(s);
@@ -838,13 +832,13 @@ export function botMove(s, uid, level = "medium", sim = simulator) {
     const score = (m) => {
       const c = CARDS[m.card];
       let v = (VALUE[m.card] || 1) - cardCost(s, m.card) * 0.6 + 1;
-      if (c.how === "keep" && c.kind === "self") v += c.cost * IMPROVE * 0.8 + (parcelFee(s.yards[p]) > 0.6 ? 1 : 0);
+      if (c.how === "keep") v += coop ? 2 : 1;
       const nasty = c.kind === "foe" || m.card === "regrade";
       if (coop && nasty) v -= 6;
-      if (!coop && nasty && worth(s, p) < Math.max(...s.order.map((_, i) => worth(s, i)))) v += 2;
+      if (!coop && nasty && s.wet[p] > Math.min(...s.wet)) v += 2;
       if (m.card === "city") v += coop ? 2 : -1;
       if (coop && c.how === "send") v -= 1;
-      if (m.target != null && !coop) v += (worth(s, m.target) - worth(s, p)) / 5;
+      if (m.target != null && !coop) v += (s.wet[p] - s.wet[m.target]) / 3;
       return v + Math.random() * 2;
     };
     pick = ms.reduce((a, b) => (score(b) > score(a) ? b : a));
@@ -893,7 +887,7 @@ function bestBySim(s, p, ms, sim, coop) {
   const expected = (st) => plan.reduce((a, { T, p: w }) => a + w * costOf(run(st, T), p, coop), 0);
   const othersHurt = (st) => plan.reduce((a, { T, p: w }) => {
     const r = run(st, T);
-    return a + w * r.yards.reduce((b, y, i) => b + (i === p ? 0 : y.damage), 0);
+    return a + w * r.yards.reduce((b, y, i) => b + (i === p ? 0 : y.pts), 0);
   }, 0);
   const base = expected(s), baseOthers = coop ? 0 : othersHurt(s);
   let best = null, bestScore = 0.3;     // a move has to beat saving up
@@ -902,7 +896,7 @@ function bestBySim(s, p, ms, sim, coop) {
     apply(t, p, m.card, m.target);
     const c = CARDS[m.card];
     const lasts = m.card === "leaves" ? 1 : m.card === "forecast" ? 0 : left;
-    let gain = (base - expected(t)) * lasts - cardCost(s, m.card) + (t.value[p] - s.value[p]);
+    let gain = (base - expected(t)) * lasts - cardCost(s, m.card) * 0.15;
     if (!coop) gain += (othersHurt(t) - baseOthers) * 0.25 * lasts;
     if (m.card === "forecast") gain = 0.4;
     if (gain + Math.random() * 0.01 > bestScore) { bestScore = gain; best = m; }
