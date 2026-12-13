@@ -32,7 +32,8 @@ and stores compact replay frames (layout in `frameIndex(n)`) and pipe capacities
   guess payouts. A card's text and preview talk about its water effect.
 - Builds must be easy to see: each `self` card is counted in `y.built` and drawn as its own feature (mulch bed and flower ring,
   brick pavers, blue barrels, cistern hatch, stone dry well, yellow pump box, orange bigger pipe, green roof plants, soil fill,
-  earth berm bank). Revealed picks grow in one after another (`o.build`, `.grow`) and glow in the player's colour until the
+  earth berm bank, leaf heap on the target's pipe, curb trees and a green strip for green streets, orange trunk sewer after
+  the city card; `FM` marks off-lot builds). Revealed picks grow in one after another (`o.build`, `.grow`) and glow in the player's colour until the
   next reveal (`o.recent`, `.newbuild`). A card preview grows its feature in too.
 - Downspout and code enforcement cards were removed (downspouts felt overpowered and made no sense). `normalize` drops unknown cards.
 - The storm replay is ~15 s with a time warp (`warp`) that slows down while it's raining and yards are wet.

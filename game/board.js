@@ -196,6 +196,12 @@ export function board(o) {
     if (!f) return svg;
     return f.grow ? `<g class="grow" style="animation-delay:${f.d.toFixed(1)}s">${svg}</g>` : `<g class="newbuild" style="--pc:${COLORS[i]}">${svg}</g>`;
   };
+  // the same for things that aren't on the player's own lot (leaf piles, green streets, the city sewer)
+  const FM = (pred, svg) => {
+    const f = fresh.find(pred);
+    if (!f) return svg;
+    return f.grow ? `<g class="grow" style="animation-delay:${f.d.toFixed(1)}s">${svg}</g>` : `<g class="newbuild" style="--pc:${COLORS[f.p]}">${svg}</g>`;
+  };
   const ground = [], props = [], labels = [], depths = [];   // depth readouts go on top of everything
   const prop = (x, y, svg) => props.push({ d: pr.depth(x, y), svg });
 
@@ -219,7 +225,7 @@ export function board(o) {
       const m = segs.find((x) => x.id === `M${i}`), sw = 3 + (G.sewerSize(s, m) - 12) / 4;
       const l = L.lots[i], gy = l.front === "bottom" ? st.y + 3 : st.y + st.h - 3;
       ground.push(`<rect data-gutter="${i}" data-gy="${gy}" x="${l.x + 4}" y="${gy}" width="${a.x - l.x - 4}" height="0" class="gutter" data-top="${l.front === "bottom" ? 1 : 0}" opacity="0"/>
-        <line x1="${a.x}" y1="${sy}" x2="${to}" y2="${sy}" class="sewer" stroke-width="${sw}"/>
+        ${FM((x) => x.card === "city", `<line x1="${a.x}" y1="${sy}" x2="${to}" y2="${sy}" class="sewer ${s.sewer ? "big" : ""}" stroke-width="${sw}"/>`)}
         <line x1="${a.x}" y1="${sy}" x2="${to}" y2="${sy}" class="sewerflow" data-sewer="${m.id}" data-w="${sw}" stroke-width="${sw}" opacity="0"/>
         <line x1="${a.x}" y1="${sy}" x2="${to}" y2="${sy}" class="drops" data-sewerdrop="${m.id}" opacity="0"/>
         <line x1="${a.x}" y1="${a.y}" x2="${a.x}" y2="${sy}" class="riser"/>
@@ -236,9 +242,14 @@ export function board(o) {
     if (modelView) labels.push(`<text x="${up[0]}" y="${up[1] - 6}" class="sign">⬅ uphill · ${s.uphill ? s.uphill[k] : 50}% paved U${k}</text>`);
     // green street: street trees in the curb strip, one row per project
     const greens = Math.round((G.scene(s).upImperv - (s.uphill ? s.uphill[k] : G.scene(s).upImperv)) / 15);
+    const gsFresh = (x) => x.card === "greenst" && G.streetOf(n, x.p) === k;
+    if (greens) {
+      const ty = st.y > 0 ? st.y - 6 : st.y + st.h + 1;
+      ground.push(FM(gsFresh, `<rect x="6" y="${st.y > 0 ? st.y - 9 : st.y + st.h + 1}" width="${LW - 12}" height="8" rx="4" class="swale"/>`));
+    }
     for (let g = 0; g < greens * 4; g++) {
-      const tx = 16 + g * (LW - 30) / Math.max(1, greens * 4 - 1), ty = st.y > 0 ? st.y - 5 : st.y + st.h + 5;
-      prop(tx, ty, tree(P, tx, ty, 0.8, 1));
+      const tx = 16 + g * (LW - 30) / Math.max(1, greens * 4 - 1), ty = st.y > 0 ? st.y - 3.5 : st.y + st.h + 3.5;
+      prop(tx, ty, FM(gsFresh, tree(P, tx, ty, 0.85, 0)));
     }
     // a parked car for scale
     const cx = 40 + 70 * k, cy = st.y + st.h * 0.3;
@@ -337,8 +348,15 @@ export function board(o) {
       + (() => { const q = P(x0, y0, 3); return `<line x1="${q[0]}" y1="${q[1]}" x2="${q[0]}" y2="${q[1] - 9}" class="vent"/><circle cx="${q[0]}" cy="${q[1] - 9}" r="1.6" fill="#7e8a94"/>`; })())); }
     if (b.pump) { const x0 = p.cx + PX * 0.7, y0 = (p.cy + inl.y) / 2; prop(x0, y0, F(i, "pump", box(P, x0 - 4, y0 - 3, 8, 6, 7, "#ffd34d", "#c7952a", "#e3ad3a")
       + (() => { const q = P(x0, y0, 7); return `<text x="${q[0]}" y="${q[1] - 1}" class="gi">⚡</text>`; })())); }
-    if (y.clogged) { const f = rng(i + 9), q = inl; prop(q.x, q.y, Array.from({ length: 9 }, () => { const [X, Y] = P(q.x + (f() - 0.5) * 12, q.y + (f() - 0.5) * 8);
-      return `<ellipse cx="${X}" cy="${Y - 2}" rx="3" ry="1.8" fill="${["#d9822b", "#b8551f", "#e6b13a"][Math.floor(f() * 3)]}"/>`; }).join("")); }
+    if (y.clogged) {   // a leaf pile heaped on this yard's pipe, where it meets the street inlet
+      const f = rng(i + 9), q = { x: inl.x, y: (inl.y * 2 + p.cy) / 3 };
+      const pile = Array.from({ length: 34 }, (_, k) => {
+        const a = f() * Math.PI * 2, r = f() * (1 - k / 40), [X, Y] = P(q.x + Math.cos(a) * r * 17, q.y + Math.sin(a) * r * 11, (1 - r) * 11);
+        return `<ellipse cx="${X.toFixed(1)}" cy="${(Y - 1).toFixed(1)}" rx="4.6" ry="2.6" transform="rotate(${Math.round(f() * 60 - 30)} ${X.toFixed(1)} ${(Y - 1).toFixed(1)})" fill="${["#d9822b", "#b8551f", "#e6b13a", "#c96a2a"][Math.floor(f() * 4)]}"/>`;
+      }).join("");
+      const [SX, SY] = P(q.x, q.y);
+      prop(q.x, q.y, FM((x) => x.card === "leaves" && x.target === i, `<ellipse cx="${SX + 2}" cy="${SY + 1}" rx="19" ry="7" class="shadow"/>${pile}`));
+    }
     // depth readout over the pond
     const dp = P(p.cx, p.cy);
     depths.push(`<text data-depth="${i}" x="${dp[0]}" y="${dp[1] + 3}" class="depth"></text>`);
